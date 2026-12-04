@@ -25,7 +25,7 @@ final class StructureBlueprintCheck {
     }
 
     static void run() {
-        var properties = StructureBlueprint.schema().getAsJsonObject("properties");
+        var properties = StructureBlueprint.schema(null).getAsJsonObject("properties");
         expect(List.copyOf(properties.keySet()).equals(List.of("version", "name", "operations")),
                 "Schema follows the blueprint example's property order");
         var operationTypes = properties.getAsJsonObject("operations").getAsJsonObject("items").getAsJsonArray("anyOf");
@@ -35,6 +35,19 @@ final class StructureBlueprintCheck {
                 "Fill grammar starts with the operation type");
         expect(List.copyOf(carveProperties.keySet()).equals(List.of("op", "from", "to")),
                 "Carve grammar starts with the operation type");
+
+        var exact = StructureBlueprint.schema(new BuildSize(1, 3, 2)).getAsJsonObject("properties")
+                .getAsJsonObject("operations").getAsJsonObject("items").getAsJsonArray("anyOf");
+        for (var operation : exact) {
+            var coordinates = operation.getAsJsonObject().getAsJsonObject("properties");
+            for (String corner : List.of("from", "to")) {
+                var axes = coordinates.getAsJsonObject(corner).getAsJsonArray("prefixItems");
+                expect(axes.get(0).getAsJsonObject().get("enum").toString().equals("[0]")
+                        && axes.get(1).getAsJsonObject().get("enum").toString().equals("[0,1,2]")
+                        && axes.get(2).getAsJsonObject().get("enum").toString().equals("[0,1]"),
+                        "Ordered coordinates must stay inside the requested dimensions");
+            }
+        }
 
         var blueprint = StructureBlueprint.parse(BASE);
         expect(blueprint.name().equals("Pavilion"), "Name survives parsing");
@@ -77,6 +90,15 @@ final class StructureBlueprintCheck {
         reject(blueprint(CARVE));
         reject(blueprint(BIG_FILL + "," + BIG_FILL + "," + CARVE));
         reject(blueprint(String.join(",", Collections.nCopies(129, CARVE))));
+        String single = "{\"op\":\"fill\",\"from\":[0,0,0],\"to\":[0,0,0],\"block\":\"stone\"}";
+        String legacy = blueprint(String.join(",", Collections.nCopies(33, single)));
+        expect(StructureBlueprint.parse(legacy).blockIds().size() == 1, "Older library blueprints still load");
+        try {
+            StructureBlueprint.parseGenerated(legacy);
+            throw new AssertionError("Generated structures must respect the schema operation limit.");
+        } catch (IllegalArgumentException expected) {
+            expect(expected.getMessage().contains("32 operations"), "Specific operation limit");
+        }
     }
 
     private static String blueprint(String operations) {

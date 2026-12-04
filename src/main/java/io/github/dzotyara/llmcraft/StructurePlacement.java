@@ -68,7 +68,7 @@ final class StructurePlacement {
         if (studio && !world.getRegistryKey().equals(World.OVERWORLD)) {
             return new Result(false, "Build on the Studio plot in the Overworld.");
         }
-        if (blocks == null || blocks.isEmpty() || blocks.size() > 4096) {
+        if (blocks == null || blocks.isEmpty() || blocks.size() > StructureBlueprint.MAX_BLOCKS) {
             return new Result(false, "Invalid structure size.");
         }
 
@@ -99,7 +99,8 @@ final class StructurePlacement {
             maxY = Math.max(maxY, pos.getY());
             maxZ = Math.max(maxZ, pos.getZ());
         }
-        if (maxX - minX >= 24 || maxY - minY >= 24 || maxZ - minZ >= 24) {
+        int limit = StructureBlueprint.MAX_SIDE;
+        if (maxX - minX >= limit || maxY - minY >= limit || maxZ - minZ >= limit) {
             return new Result(false, "Structures must fit within 24 × 24 × 24 blocks.");
         }
 

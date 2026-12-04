@@ -1,6 +1,7 @@
 package io.github.dzotyara.llmcraft;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import java.io.IOException;
@@ -104,23 +105,31 @@ record ModelProvider(URI endpoint, String model) {
         if (input == null || input.isBlank() || input.length() > MAX_PROMPT_LENGTH) {
             throw new IOException("Enter a prompt of 1 to " + MAX_PROMPT_LENGTH + " characters.");
         }
-        if (!installed()) throw new IOException("Select an installed local model.");
+        BuildSize size;
         try {
-            return StructureBlueprint.parse(requestBlueprint(input, StructureBlueprint.INSTRUCTIONS));
-        } catch (IllegalArgumentException firstFailure) {
-            String repair = StructureBlueprint.INSTRUCTIONS + "\nYour previous attempt did not validate: "
-                    + firstFailure.getMessage() + " Design the same request again using fewer, smaller boxes.";
+            size = BuildSize.requested(input);
+        } catch (IllegalArgumentException e) {
+            throw new IOException(e.getMessage(), e);
+        }
+        if (!installed()) throw new IOException("Select an installed local model.");
+        String instructions = StructureBlueprint.INSTRUCTIONS + (size == null ? "" : "\n" + size.instructions());
+        var schema = StructureBlueprint.schema(size);
+        for (int attempt = 0; ; attempt++) {
             try {
-                return StructureBlueprint.parse(requestBlueprint(input, repair));
-            } catch (IllegalArgumentException secondFailure) {
-                throw new IOException(secondFailure.getMessage(), secondFailure);
+                var blueprint = StructureBlueprint.parseGenerated(requestBlueprint(input, instructions, schema));
+                if (size != null) size.check(blueprint.blockIds().keySet());
+                return blueprint;
+            } catch (IllegalArgumentException invalid) {
+                if (attempt == 1) throw new IOException(invalid.getMessage(), invalid);
+                instructions += "\nYour previous design was rejected. " + invalid.getMessage()
+                        + " Correct this while preserving the player's requested design.";
             }
         }
     }
 
-    private String requestBlueprint(String input, String instructions) throws IOException, InterruptedException {
+    private String requestBlueprint(String input, String instructions, JsonObject schema) throws IOException, InterruptedException {
         var request = post("/api/generate", Map.of("model", model, "system", instructions,
-                "prompt", input, "format", StructureBlueprint.schema(), "stream", false, "think", false,
+                "prompt", input, "format", schema, "stream", false, "think", false,
                 "options", Map.of("temperature", 0.1, "repeat_penalty", 1.05, "num_ctx", 8_192, "num_predict", 4_096)))
                 .timeout(Duration.ofMinutes(5)).build();
         String response = send(request);

@@ -44,7 +44,7 @@ import net.minecraft.server.network.ServerPlayerEntity;
 
 public final class StudioClient implements ClientModInitializer {
     private static final String STUDIO_NAME = "Text2Craft Studio";
-    private static final StudioScreen.Session SESSION = new StudioScreen.Session();
+    private static final StudioSession SESSION = new StudioSession();
     private boolean guideShown;
 
     @Override
@@ -67,6 +67,7 @@ public final class StudioClient implements ClientModInitializer {
         KeyBinding materials = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.llmcraft.materials",
                 InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_M, "category.llmcraft"));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            SESSION.changeWorld(client.world);
             if (!guideShown && client.getOverlay() == null && client.currentScreen instanceof TitleScreen title) {
                 showGuide(client, title, key);
             }
@@ -88,7 +89,7 @@ public final class StudioClient implements ClientModInitializer {
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             BuildPreview.revoke();
-            SESSION.leaveWorld();
+            SESSION.changeWorld(null);
         });
         UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
             if (!world.isClient || !hit.getBlockPos().equals(StudioArena.CONSOLE.up())) return ActionResult.PASS;
@@ -103,7 +104,7 @@ public final class StudioClient implements ClientModInitializer {
             if (client.currentScreen != null || client.options.hudHidden) return;
             BuildPreview.renderHud(client, context, rotate.getBoundKeyLocalizedText().getString(),
                     materials.getBoundKeyLocalizedText().getString());
-            String mode = SESSION.started != 0
+            String mode = SESSION.generating()
                     ? "Generating… " + SESSION.elapsedSeconds() + "s · Esc to cancel" : SESSION.modelLabel();
             StudioHud.render(client, context, key, mode);
         });

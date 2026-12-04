@@ -19,11 +19,12 @@ import java.util.List;
 import java.util.Map;
 
 final class StructureBlueprint {
-    private static final int MAX_COORDINATE = 23;
+    static final int MAX_SIDE = 24;
+    private static final int MAX_COORDINATE = MAX_SIDE - 1;
     private static final int MAX_OPERATIONS = 128;
     private static final int MAX_GENERATED_OPERATIONS = 32;
     private static final int MAX_WORK = 32_768;
-    private static final int MAX_BLOCKS = 4_096;
+    static final int MAX_BLOCKS = 4_096;
     static final int MAX_JSON_LENGTH = 16_384;
     private static final Gson GSON = new Gson();
     private static final List<String> MATERIALS = List.of(
@@ -36,6 +37,14 @@ final class StructureBlueprint {
             "purple_stained_glass", "white_concrete", "blue_concrete", "cyan_concrete",
             "black_concrete", "red_concrete", "gold_block", "copper_block", "amethyst_block",
             "glowstone", "sea_lantern", "ochre_froglight");
+
+    static final String LANTERN_GATE = """
+            {"version":1,"name":"Lantern Gate","operations":[
+              {"op":"fill","from":[0,0,0],"to":[4,4,0],"block":"quartz_block"},
+              {"op":"carve","from":[1,0,0],"to":[3,1,0]},
+              {"op":"fill","from":[2,4,0],"to":[2,4,0],"block":"sea_lantern"}
+            ]}
+            """;
 
     static final String INSTRUCTIONS = """
             Design a Minecraft build from the player's prompt. Output only JSON with version 1,
@@ -52,11 +61,7 @@ final class StructureBlueprint {
             simple request. Stop when the shape is complete. The hard limits are 32 operations,
             1 to 4096 final blocks, and 32768 total box volume including overlaps and carving.
             An example for "a white gate with a lantern" is:
-            {"version":1,"name":"Lantern Gate","operations":[
-              {"op":"fill","from":[0,0,0],"to":[4,4,0],"block":"quartz_block"},
-              {"op":"carve","from":[1,0,0],"to":[3,2,0]},
-              {"op":"fill","from":[2,4,0],"to":[2,4,0],"block":"sea_lantern"}
-            ]}
+            """ + LANTERN_GATE + """
             Design the player's requested shape and materials.
             Use only these block names:
             """ + String.join(", ", MATERIALS);
@@ -107,9 +112,16 @@ final class StructureBlueprint {
     private record Operation(String op, List<Integer> from, List<Integer> to, String block) {
     }
 
-    static JsonObject schema() {
+    static JsonObject schema(BuildSize size) {
         var axis = Map.of("type", "integer", "minimum", 0, "maximum", MAX_COORDINATE);
-        var position = Map.of("type", "array", "items", axis, "minItems", 3, "maxItems", 3);
+        Map<String, Object> position;
+        if (size == null) {
+            position = Map.of("type", "array", "items", axis, "minItems", 3, "maxItems", 3);
+        } else {
+            var axes = List.of(size.width(), size.height(), size.depth()).stream().map(length ->
+                    Map.of("enum", java.util.stream.IntStream.range(0, length).boxed().toList())).toList();
+            position = Map.of("type", "array", "prefixItems", axes, "minItems", 3, "maxItems", 3);
+        }
         // Ollama's schema grammar follows property order. Match the examples in INSTRUCTIONS.
         var fillProperties = new LinkedHashMap<String, Object>();
         fillProperties.put("op", Map.of("enum", List.of("fill")));
@@ -136,6 +148,14 @@ final class StructureBlueprint {
     }
 
     static StructureBlueprint parse(String json) {
+        return parse(json, MAX_OPERATIONS);
+    }
+
+    static StructureBlueprint parseGenerated(String json) {
+        return parse(json, MAX_GENERATED_OPERATIONS);
+    }
+
+    private static StructureBlueprint parse(String json, int maxOperations) {
         if (json == null || json.length() > MAX_JSON_LENGTH) {
             throw new IllegalArgumentException("Blueprint exceeds the JSON size limit.");
         }
@@ -154,8 +174,8 @@ final class StructureBlueprint {
                     case "operations" -> {
                         reader.beginArray();
                         while (reader.hasNext()) {
-                            if (operations.size() == MAX_OPERATIONS) {
-                                throw new IllegalArgumentException("Blueprint exceeds 128 operations.");
+                            if (operations.size() == maxOperations) {
+                                throw new IllegalArgumentException("Blueprint exceeds " + maxOperations + " operations.");
                             }
                             operations.add(readOperation(reader));
                         }

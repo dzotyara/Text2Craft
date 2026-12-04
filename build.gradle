@@ -3,13 +3,14 @@ plugins {
 }
 
 group = 'io.github.dzotyara'
-version = '0.1.0-alpha.3'
+version = '0.1.0'
 
 dependencies {
     minecraft 'com.mojang:minecraft:1.21.1'
     mappings 'net.fabricmc:yarn:1.21.1+build.3:v2'
     modImplementation 'net.fabricmc:fabric-loader:0.16.10'
     modImplementation 'net.fabricmc.fabric-api:fabric-api:0.116.1+1.21.1'
+    testImplementation 'net.fabricmc:fabric-loader-junit:0.16.10'
 }
 
 java {
@@ -34,14 +35,20 @@ tasks.register('checkBlueprints', JavaExec) {
     mainClass = 'io.github.dzotyara.llmcraft.BlueprintCheck'
 }
 
+test {
+    useJUnitPlatform()
+}
+
 check.dependsOn checkBlueprints
 
 tasks.register('ollamaBenchmark', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'io.github.dzotyara.llmcraft.OllamaBenchmark'
+    def exactSize = providers.gradleProperty('benchExactSize').getOrElse('false').toBoolean()
+    def report = exactSize ? 'ollama-benchmark-exact' : 'ollama-benchmark'
     args providers.gradleProperty('benchPort').getOrElse('11434'),
             providers.gradleProperty('benchModel').getOrElse('qwen2.5-coder:7b'),
-            layout.buildDirectory.dir('reports/ollama-benchmark').get().asFile.absolutePath,
-            providers.gradleProperty('benchLimit').getOrElse('30')
+            layout.buildDirectory.dir("reports/${report}").get().asFile.absolutePath,
+            providers.gradleProperty('benchLimit').getOrElse('30'), exactSize
 }

@@ -2,9 +2,9 @@
 
 # Text2Craft
 
-**Early alpha — testing in progress**
+**Single-player MVP · Minecraft Java 1.21.1 · Fabric**
 
-Text2Craft is ready for early testing in Minecraft Java 1.21.1 with Fabric. Generated builds can miss parts of the prompt or get the shape wrong. Try it in Text2Craft Studio or in a separate test world.
+Build and place the included Lantern Gate as soon as the Studio opens. For your own designs, enter a prompt and generate the blueprint with a local Ollama model. Generated shapes and materials can vary with the model.
 
 If a build comes out wrong, [open an issue](https://github.com/dzotyara/Text2Craft/issues/new) with the prompt, Ollama model, and a screenshot of the result.
 
@@ -18,7 +18,7 @@ Text2Craft adds a separate Studio world to Minecraft. Try the Thunder Hammer, de
 
 1. Install Fabric Loader for Minecraft Java Edition **1.21.1**. Put the matching **Fabric API** JAR and the **Text2Craft** JAR in that profile's `mods` folder. Build Text2Craft from source below if you need a JAR. [Full launcher instructions](#install-with-the-official-launcher)
 2. Start the Fabric profile. In the welcome guide, choose **Set Up Ollama** for local generation or **Open Studio** to try the hammer. [Model setup](#set-up-local-generation)
-3. In the Studio, press **F8**. Choose **Get Hammer** or open **Build** after model setup. [First structure](#build-your-first-structure)
+3. In the Studio, press **F8 → Build → Try Lantern Gate** to preview a 5 × 5 × 1 quartz gateway offline. Rotate with **R**, aim at the plot and left-click to place it. [First structure](#build-your-first-structure)
 
 **Build from the repository**
 
@@ -79,13 +79,15 @@ For a separately installed Ollama, start the application or run `ollama serve`, 
 2. Select **Get Hammer**. Left-click a target to strike it with an electrical hit. Right-click to throw the hammer and watch it return.
 3. Open **Build** and try this prompt:
 
-   > Build a small white quartz gateway, 5 blocks wide, 5 blocks tall and one block deep, with a clear two-block-tall central passage and a sea lantern at the top.
+   > 5x5x1 Build a white quartz gateway with a clear two-block-tall central passage and a sea lantern at the top.
 
 4. Click **Generate**. The local model produces block geometry and Text2Craft validates it before showing the translucent silhouette. You can cancel an active request with **Esc**.
 5. Aim at the construction plot. Press **R** to rotate and left-click to place. A red preview marks a placement problem. The HUD shows the reason or the available controls.
 6. Return to **Build → Save to Library** to keep the blueprint. **Undo Placement** reverses the last successful placement in the current world and session if it can safely restore the blocks.
 
 For a more predictable result, specify dimensions, materials, and a few visible details. A blueprint can span up to **24 × 24 × 24** blocks and occupy up to **4,096** positions. If generation fails, the prompt stays in **Build** so you can simplify it and retry.
+
+To require exact outer dimensions, start the prompt with **width × height × depth** in blocks, for example `5x5x1`. Text2Craft measures the finished geometry and asks the model for one correction if the first design misses those bounds. If the second design also misses, Build reports both sizes. Dimensions mentioned elsewhere in a prompt are guidance for the model.
 
 ## Use your creations in an ordinary world
 
@@ -148,4 +150,8 @@ With Qwen2.5-Coder 7B installed in a running local Ollama, run `./gradlew ollama
 
 The default run records 30 prompts, response times, and generated blueprints in `build/reports/ollama-benchmark`. The automated score checks dimensions, the requested materials, and the roof material or central opening where specified. Check the full geometry separately for features such as detailed silhouettes and room layouts.
 
+Add `-PbenchExactSize=true` to run the same prompts with explicit dimension prefixes and save a separate report in `build/reports/ollama-benchmark-exact`.
+
 In one Windows run with Ollama 0.40.16, Qwen2.5-Coder 7B, and an RTX 3080 (10 GB), all 30 blueprints passed validation and 13 passed the prompt checks. The first request took 3.0 seconds, and the median of the remaining requests was 0.9 seconds.
+
+On an Apple M5 Pro with Ollama 0.40.16 and Qwen2.5-Coder 1.5B, a run of the same 30 prompts produced 28 valid blueprints and 2 full matches in free text mode. With exact dimensions, 27 passed validation with the requested bounds and 14 matched all prompt checks. Six accepted designs still had a blocked passage. Inspect the preview before placing a generated structure.
