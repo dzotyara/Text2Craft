@@ -6,7 +6,11 @@ import net.minecraft.text.Text;
 
 import java.io.IOException;
 import java.net.URI;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -16,6 +20,8 @@ import java.util.concurrent.Executor;
 final class StudioSession {
     private enum SaveState { UNSAVED, SAVING, SAVED }
 
+    final StudioHistory history = new StudioHistory(LlmCraft.DIRECTORY.resolve("studio-sessions.json"));
+    private String storageError = "";
     private ModelProvider model;
     private final OllamaRuntime runtime = new OllamaRuntime(LlmCraft.DIRECTORY.resolve("ollama"));
     URI endpoint;
@@ -29,10 +35,82 @@ final class StudioSession {
     String prompt = "";
     private StructureBlueprint draft;
     private SaveState saveState = SaveState.UNSAVED;
-    private long draftVersion;
-    private long started;
-    private Thread generationThread;
+    private final Set<String> pendingLibrarySaves = new HashSet<>();
+    private record Generation(Thread worker, long started) {}
+    private final Map<Integer, Generation> generations = new HashMap<>();
     private ClientWorld world;
+
+    StudioSession() {
+        restoreDraft();
+        persist();
+    }
+
+    String buildStatus() {
+        if (!storageError.isEmpty()) return storageError;
+        return generating() ? "Generating… " + elapsedSeconds() + "s" : status;
+    }
+
+    void rememberPrompt() {
+        history.setPrompt(prompt);
+        persist();
+    }
+
+    private void persist() {
+        try {
+            history.flush();
+            storageError = "";
+        } catch (IOException e) {
+            storageError = "Session history unavailable on disk. Save to Library for a copy.";
+        }
+    }
+
+    private void restoreDraft() {
+        draft = history.blueprint();
+        prompt = history.current().prompt();
+        refreshSaveState();
+        status = "";
+    }
+
+    private void refreshSaveState() {
+        saveState = SaveState.UNSAVED;
+        if (draft == null) return;
+        String json = draft.json();
+        if (pendingLibrarySaves.contains(json)) saveState = SaveState.SAVING;
+        else if (LlmCraft.STRUCTURES.entries().values().stream().anyMatch(entry -> entry.json().equals(json))) {
+            saveState = SaveState.SAVED;
+        }
+    }
+
+    void newProject() {
+        history.setPrompt(prompt);
+        history.newProject();
+        restoreDraft();
+        persist();
+    }
+
+    void openLibraryCopy(StructureBlueprint blueprint) {
+        if (draft != null && draft.json().equals(blueprint.json())) {
+            draft = blueprint;
+            return;
+        }
+        if (draft != null || !prompt.isBlank()) newProject();
+        useDraft(blueprint, "From Structure Library");
+        saveState = SaveState.SAVED;
+    }
+
+    void selectProject(int index) {
+        history.setPrompt(prompt);
+        history.selectProject(index);
+        restoreDraft();
+        persist();
+    }
+
+    void selectVersion(int number) {
+        history.setPrompt(prompt);
+        history.selectVersion(number);
+        restoreDraft();
+        persist();
+    }
 
     String modelLabel() {
         if (checking || downloading) return modelStatus;
@@ -117,11 +195,12 @@ final class StudioSession {
     }
 
     boolean generating() {
-        return generationThread != null;
+        return generations.containsKey(history.active());
     }
 
     long elapsedSeconds() {
-        return (System.nanoTime() - started) / 1_000_000_000;
+        var request = generations.get(history.active());
+        return request == null ? 0 : (System.nanoTime() - request.started()) / 1_000_000_000;
     }
 
     boolean generate(MinecraftClient client) {
@@ -136,36 +215,50 @@ final class StudioSession {
         ClientWorld requestedWorld = world;
         ModelProvider provider = model;
         String input = prompt.strip();
-        started = System.nanoTime();
+        int project = history.active();
+        int parent = history.current().selected();
+        rememberPrompt();
         status = "Generating…";
         BuildPreview.revoke();
-        Executor worker = task -> generationThread = Thread.startVirtualThread(task);
-        var request = run(() -> provider.generate(input), worker);
-        Thread owner = generationThread;
+        Executor worker = task -> generations.put(project,
+                new Generation(Thread.startVirtualThread(task), System.nanoTime()));
+        StructureBlueprint previous = draft;
+        var request = run(() -> previous == null ? provider.generate(input) : provider.revise(previous, input), worker);
+        Generation owner = generations.get(project);
         request.whenComplete((blueprint, error) -> client.execute(() -> {
-            if (owner != generationThread) return;
+            if (!generations.remove(project, owner)) return;
             if (requestedWorld != client.world) {
                 changeWorld(client.world);
                 return;
             }
-            long seconds = elapsedSeconds();
-            generationThread = null;
+            boolean visible = history.active() == project;
             if (error != null) {
-                status = errorMessage(error, "Generation failed.");
-                message(client, status + " Open Build to retry.");
+                String details = errorMessage(error, "Generation failed.");
+                if (visible) status = details;
+                message(client, "Session " + (project + 1) + " · " + details);
                 return;
             }
-            useDraft(blueprint, "Ready · " + seconds + "s");
-            if (client.currentScreen == null) BuildPreview.open(client, blueprint);
-            else message(client, "Structure ready. Open Build to preview it.");
+            if (visible) history.setPrompt(prompt);
+            var updated = history.appendTo(project, parent, input, blueprint);
+            persist();
+            long seconds = (System.nanoTime() - owner.started()) / 1_000_000_000;
+            if (visible && updated.selected() == updated.versions().size()) {
+                draft = blueprint;
+                prompt = updated.prompt();
+                refreshSaveState();
+                status = "Ready · " + seconds + "s";
+            }
+            if (!visible || !(client.currentScreen instanceof StudioScreen)) {
+                message(client, "Session " + (project + 1) + " · v" + updated.versions().size() + " ready.");
+            }
         }));
         return true;
     }
 
     boolean cancel() {
-        if (!generating()) return false;
-        generationThread.interrupt();
-        generationThread = null;
+        var request = generations.remove(history.active());
+        if (request == null) return false;
+        request.worker().interrupt();
         status = "Generation cancelled.";
         return true;
     }
@@ -173,14 +266,18 @@ final class StudioSession {
     void changeWorld(ClientWorld next) {
         if (world == next) return;
         world = next;
-        useDraft(null, "");
+        generations.values().forEach(request -> request.worker().interrupt());
+        generations.clear();
+        status = "";
     }
 
     void useDraft(StructureBlueprint blueprint, String description) {
         cancel();
-        draftVersion++;
+        history.append(description, blueprint);
+        prompt = "";
+        persist();
         draft = blueprint;
-        saveState = SaveState.UNSAVED;
+        refreshSaveState();
         status = description;
     }
 
@@ -202,14 +299,18 @@ final class StudioSession {
 
     void save(MinecraftClient client) {
         if (!canSave()) return;
-        long version = draftVersion;
         StructureBlueprint blueprint = draft;
+        String json = blueprint.json();
+        if (!pendingLibrarySaves.add(json)) return;
         saveState = SaveState.SAVING;
         status = "Saving…";
         run(() -> LlmCraft.STRUCTURES.save(blueprint)).whenComplete((id, error) -> client.execute(() -> {
-            if (version != draftVersion) return;
+            pendingLibrarySaves.remove(json);
+            if (draft == null || !json.equals(draft.json())) return;
             saveState = error == null ? SaveState.SAVED : SaveState.UNSAVED;
-            status = error == null ? "Saved to the Structure Library" : "Could not save the structure.";
+            if ("Saving…".equals(status)) {
+                status = error == null ? "Saved to the Structure Library" : "Could not save the structure.";
+            }
         }));
     }
 

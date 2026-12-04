@@ -149,8 +149,17 @@ public final class StudioClient implements ClientModInitializer {
 
     private static void showPanel(MinecraftClient client) {
         boolean studio = inStudio(client);
-        if (studio && !SESSION.ready) SESSION.discover(client);
-        client.setScreen(new StudioScreen(SESSION, studio ? StudioScreen.Panel.STUDIO : StudioScreen.Panel.LIBRARY));
+        if (studio) {
+            BuildPreview.dismissForEditor();
+            if (!SESSION.ready) SESSION.discover(client);
+        }
+        client.setScreen(new StudioScreen(SESSION, studio ? StudioScreen.Panel.BUILD : StudioScreen.Panel.LIBRARY));
+    }
+
+    static void returnToEditor(MinecraftClient client) {
+        if (inStudio(client)) {
+            client.setScreen(new StudioScreen(SESSION, StudioScreen.Panel.BUILD));
+        }
     }
 
     static boolean inStudio(MinecraftClient client) {
@@ -165,7 +174,7 @@ public final class StudioClient implements ClientModInitializer {
 
     public static boolean cancelGeneration(MinecraftClient client) {
         if (!inStudio(client) || !SESSION.cancel()) return false;
-        if (client.player != null) client.player.sendMessage(Text.literal("Generation cancelled."), true);
+        client.setScreen(new StudioScreen(SESSION, StudioScreen.Panel.BUILD));
         return true;
     }
 

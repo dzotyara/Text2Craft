@@ -18,6 +18,13 @@ class ShapeScoreTests(unittest.TestCase):
         narrow = {(0, y, 0): "stone" for y in range(6)}
         self.assertTrue(all(assess("column", narrow).values()))
 
+    def test_tailplane_must_extend_beyond_the_fuselage(self):
+        fuselage = {(x, 0, z): "stone" for z in range(12) for x in range(5, 8)}
+        fuselage.update({(x, 0, 5): "stone" for x in range(13)})
+        self.assertFalse(all(assess("airplane", fuselage).values()))
+        fuselage.update({(x, 0, 11): "stone" for x in range(3, 10)})
+        self.assertTrue(all(assess("airplane", fuselage).values()))
+
     def test_arch_needs_clearance_through_its_entire_depth(self):
         arch = {
             (x, y, z): "sandstone"

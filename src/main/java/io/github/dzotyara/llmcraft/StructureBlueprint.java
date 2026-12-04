@@ -37,7 +37,17 @@ final class StructureBlueprint {
             "purple_stained_glass", "white_concrete", "blue_concrete", "cyan_concrete",
             "black_concrete", "red_concrete", "gold_block", "copper_block", "amethyst_block",
             "glowstone", "sea_lantern", "ochre_froglight", "orange_concrete", "yellow_concrete",
-            "green_concrete", "lime_concrete", "green_terracotta", "gray_concrete", "white_wool");
+            "green_concrete", "lime_concrete", "green_terracotta", "gray_concrete", "white_wool",
+            "iron_block", "coal_block", "diamond_block", "emerald_block", "lapis_block", "netherite_block",
+            "quartz_pillar", "chiseled_quartz_block", "smooth_sandstone", "smooth_red_sandstone",
+            "polished_andesite", "andesite", "diorite", "granite", "polished_diorite", "polished_granite",
+            "packed_ice", "blue_ice", "snow_block", "moss_block", "hay_block", "bookshelf",
+            "brown_concrete", "light_gray_concrete", "light_blue_concrete", "pink_concrete", "purple_concrete",
+            "magenta_concrete", "brown_wool", "gray_wool", "black_wool", "red_wool", "blue_wool",
+            "orange_wool", "yellow_wool", "green_wool", "lime_wool", "light_gray_wool", "cyan_wool",
+            "light_blue_wool", "purple_wool", "pink_wool", "magenta_wool", "birch_log", "dark_oak_log",
+            "birch_wood", "oak_wood", "spruce_wood", "jungle_planks", "acacia_planks",
+            "red_stained_glass", "yellow_stained_glass", "green_stained_glass", "black_stained_glass");
 
     static final String LANTERN_GATE = """
             {"version":1,"name":"Lantern Gate","operations":[
@@ -47,40 +57,18 @@ final class StructureBlueprint {
             ]}
             """;
 
-    static final String INSTRUCTIONS = """
-            Design a Minecraft build from the player's prompt. Output only JSON with version 1,
-            a short name, a parts list, and an ordered operations array describing the blocks.
-            In parts, list the distinct visible components and their relative positions and
-            materials. Then give each component geometry in operations. Use one part for a
-            single solid object. Give repeated parts their own positions.
-            Each operation gives an op and two corners. Fill a solid cuboid with "fill".
-            Use "corner_posts" for four separate vertical supports at the corners of a footprint:
-            legs, stilts, piers or canopy posts. Use "walls" for four perimeter walls around an
-            empty room. All three take a block material. Use "carve" without a material for air.
-            Coordinates are [x,y,z], y points up, all are integers from 0 through 23.
-            From must be at or below to on each axis. Both corners are included.
-            Fill adds or replaces blocks. Carve removes blocks from the design.
-            For one block use the same coordinates for from and to. Start at ground level y=0
-            and place the front at low z. Use boxes for walls, floors, roofs and other shapes.
-            Capture the requested shape, colors, openings and distinctive features in the geometry.
-            Group adjacent blocks of the same material into boxes. Aim for 4 to 20 operations for a
-            simple request. Stop when the shape is complete. The hard limits are 32 operations,
-            1 to 4096 final blocks, and 32768 total box volume including overlaps and carving.
-            Work from the subject's proportions and identify the visible parts before choosing
-            coordinates. Build each distinct part separately. Use the full depth for a 3D subject.
-            Reserve empty space under furniture, between limbs, through openings and inside rooms.
-            Check the silhouette from the front and side. Choose materials for the requested subject.
-            Use only these block names:
-            """ + String.join(", ", MATERIALS);
-
     private final String name;
     private final String json;
     private final Map<BlockPos, String> blockIds;
     private volatile Map<BlockPos, BlockState> resolvedBlocks;
 
     private StructureBlueprint(String name, List<Operation> operations, Map<BlockPos, String> blockIds) {
+        this(name, GSON.toJson(Map.of("version", 1, "name", name, "operations", operations)), blockIds);
+    }
+
+    StructureBlueprint(String name, String json, Map<BlockPos, String> blockIds) {
         this.name = name;
-        this.json = GSON.toJson(Map.of("version", 1, "name", name, "operations", operations));
+        this.json = json;
         this.blockIds = Map.copyOf(blockIds);
     }
 
@@ -157,6 +145,17 @@ final class StructureBlueprint {
     }
 
     static StructureBlueprint parse(String json) {
+        if (json != null && json.length() <= MAX_JSON_LENGTH && json.contains("\"parts\"")) {
+            validateStringSyntax(json);
+            try {
+                var root = com.google.gson.JsonParser.parseString(json).getAsJsonObject();
+                if (root.has("version") && root.get("version").getAsInt() == 2) {
+                    return BuildScene.restore(root).blueprint();
+                }
+            } catch (RuntimeException e) {
+                throw new IllegalArgumentException("Invalid stored scene: " + e.getMessage(), e);
+            }
+        }
         return parse(json, MAX_OPERATIONS, false);
     }
 

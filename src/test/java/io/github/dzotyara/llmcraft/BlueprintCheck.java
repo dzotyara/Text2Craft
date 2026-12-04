@@ -5,6 +5,7 @@ import java.nio.file.Files;
 public final class BlueprintCheck {
     public static void main(String[] args) throws Exception {
         StructureBlueprintCheck.run();
+        StudioHistoryCheck.run();
         ModelProviderCheck.run();
         OllamaRuntimeCheck.run();
         for (Blueprint preset : Blueprint.PRESETS.values()) {

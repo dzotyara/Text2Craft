@@ -17,7 +17,10 @@ public final class ShapeSamples {
         var out = Path.of(args[2]);
         Files.createDirectories(out);
         if (!provider.installed()) throw new IOException("Model unavailable: " + args[1]);
-        var fixture = ShapeSamples.class.getResourceAsStream("/quality/" + args[4] + ".tsv");
+        var fixture =
+                args.length > 5
+                        ? Files.newInputStream(Path.of(args[5]))
+                        : ShapeSamples.class.getResourceAsStream("/quality/" + args[4] + ".tsv");
         if (fixture == null) throw new IOException("Unknown quality suite: " + args[4]);
         try (var cases =
                 new BufferedReader(new InputStreamReader(fixture, StandardCharsets.UTF_8))) {
@@ -26,15 +29,42 @@ public final class ShapeSamples {
                 if (!row[0].matches("[a-z0-9-]+")) throw new IOException("Invalid case id");
                 Path json = out.resolve(row[0] + ".json");
                 Path error = out.resolve(row[0] + ".error");
+                Path voxels = out.resolve(row[0] + ".vox.tsv");
+                Files.deleteIfExists(voxels);
                 Files.deleteIfExists(json);
                 Files.deleteIfExists(error);
+                var replies = new java.util.ArrayList<String>();
+                var sampler =
+                        new ModelProvider(
+                                provider.endpoint(),
+                                provider.model(),
+                                provider.seed(),
+                                replies::add);
                 try {
-                    var design = provider.generate(row[5]);
+                    var design = sampler.generate(row[5]);
+                    try (var writer = Files.newBufferedWriter(voxels)) {
+                        for (var entry : new java.util.TreeMap<>(design.blockIds()).entrySet()) {
+                            var pos = entry.getKey();
+                            writer.write(
+                                    pos.getX()
+                                            + "\t"
+                                            + pos.getY()
+                                            + "\t"
+                                            + pos.getZ()
+                                            + "\t"
+                                            + entry.getValue()
+                                            + "\n");
+                        }
+                    }
                     Files.writeString(json, design.json());
                     System.out.println(row[0] + " " + design.blockIds().size() + " blocks");
                 } catch (IOException e) {
                     Files.writeString(error, e.toString());
                     System.out.println(row[0] + " rejected: " + e.getMessage());
+                } finally {
+                    Files.writeString(
+                            out.resolve(row[0] + ".replies.json"),
+                            new com.google.gson.Gson().toJson(replies));
                 }
             }
         }

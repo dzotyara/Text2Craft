@@ -64,7 +64,7 @@ final class StartupGuide extends Screen {
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta);
         context.drawCenteredTextWithShadow(textRenderer, getTitle(), width / 2, top + 14, 0xA8FFE0);
-        line(context, "Try Build → Try Lantern Gate for an offline preview.", 38);
+        line(context, "Open the editor and select Try Lantern Gate for an offline preview.", 38);
         line(context, "Make a structure from a prompt with local Ollama.", 51);
         line(context, "Aim the preview. " + client.options.attackKey.getBoundKeyLocalizedText().getString()
                 + " places it.", 64);

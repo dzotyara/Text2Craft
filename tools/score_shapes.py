@@ -9,7 +9,13 @@ from pathlib import Path
 
 def decode(path):
     blocks = {}
-    for op in json.loads(path.read_text())["operations"]:
+    source = json.loads(path.read_text())
+    if source["version"] == 2:
+        for x, y, z, material in csv.reader(
+            path.with_suffix(".vox.tsv").read_text().splitlines(), delimiter="\t"
+        ):
+            blocks[int(x), int(y), int(z)] = material
+    for op in source.get("operations", []):
         x0, y0, z0 = op["from"]
         x1, y1, z1 = op["to"]
         for x in range(x0, x1 + 1):
@@ -177,7 +183,8 @@ def anatomy(kind, points):
             "distinct fuselage": d >= 7 and w >= 7 and h < d and widths[0] < w * 0.5,
             "wing pair": mid == w and sum(v >= w * 0.75 for v in widths) < d * 0.55,
             "smaller tailplane": len(tail) >= 2
-            and 2 <= max(tail) < mid * 0.85
+            and max(tail) >= max(3, min(widths) + 2)
+            and max(tail) < mid * 0.85
             and min(widths) < mid * 0.5,
         }
     if kind == "chair":

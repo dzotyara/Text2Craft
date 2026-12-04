@@ -17,29 +17,37 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 
-record ModelProvider(URI endpoint, String model, Integer seed) {
-    static final String LOCAL_MODEL = "qwen2.5-coder:7b";
+record ModelProvider(URI endpoint, String model, Integer seed, Consumer<String> recordReply) {
+    ModelProvider(URI endpoint, String model, Integer seed) {
+        this(endpoint, model, seed, null);
+    }
+
+    static final int DEFAULT_SEED = 42;
+    static final String LOCAL_MODEL = "qwen3.5:9b-q4_K_M";
     static final URI DEFAULT_ENDPOINT = URI.create("http://127.0.0.1:11434");
-    static final List<String> DOWNLOADABLE = List.of("qwen2.5-coder:1.5b", "qwen2.5-coder:3b", LOCAL_MODEL);
-    private static final int MAX_PROMPT_LENGTH = 2_000;
+    static final List<String> DOWNLOADABLE =
+            List.of("qwen2.5-coder:1.5b", "qwen2.5-coder:3b", "qwen2.5-coder:7b", LOCAL_MODEL);
+    static final int MAX_PROMPT_LENGTH = 2_000;
     private static final Gson GSON = new Gson();
-    private static final HttpClient HTTP = HttpClient.newBuilder()
-            .proxy(HttpClient.Builder.NO_PROXY)
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .connectTimeout(Duration.ofSeconds(4)).build();
+    private static final HttpClient HTTP =
+            HttpClient.newBuilder()
+                    .proxy(HttpClient.Builder.NO_PROXY)
+                    .followRedirects(HttpClient.Redirect.NEVER)
+                    .connectTimeout(Duration.ofSeconds(4))
+                    .build();
 
     ModelProvider(String model) {
         this(DEFAULT_ENDPOINT, model);
     }
 
     ModelProvider(URI endpoint, String model) {
-        this(endpoint, model, null);
+        this(endpoint, model, DEFAULT_SEED);
     }
 
     static ModelProvider discover() throws IOException, InterruptedException {
         var models = localModels(DEFAULT_ENDPOINT);
-        return new ModelProvider(models.isEmpty() || models.contains(LOCAL_MODEL)
-                ? LOCAL_MODEL : models.getFirst());
+        return new ModelProvider(
+                models.isEmpty() || models.contains(LOCAL_MODEL) ? LOCAL_MODEL : models.getFirst());
     }
 
     boolean installed() throws IOException, InterruptedException {
@@ -47,20 +55,34 @@ record ModelProvider(URI endpoint, String model, Integer seed) {
     }
 
     static List<String> localModels(URI endpoint) throws IOException, InterruptedException {
-        var request = HttpRequest.newBuilder(endpoint.resolve("/api/tags"))
-                .timeout(Duration.ofSeconds(5)).GET().build();
+        var request =
+                HttpRequest.newBuilder(endpoint.resolve("/api/tags"))
+                        .timeout(Duration.ofSeconds(5))
+                        .GET()
+                        .build();
         try {
             var models = new ArrayList<String>();
-            var entries = JsonParser.parseString(send(request)).getAsJsonObject().getAsJsonArray("models");
+            var entries =
+                    JsonParser.parseString(send(request))
+                            .getAsJsonObject()
+                            .getAsJsonArray("models");
             for (var entry : entries) {
                 var details = entry.getAsJsonObject();
                 String name = details.get("name").getAsString();
                 String lower = name.toLowerCase(Locale.ROOT);
-                if (!name.isBlank() && !lower.endsWith(":cloud") && !lower.endsWith("-cloud")
-                        && !details.has("remote_host") && !details.has("remote_model")) {
+                if (!name.isBlank()
+                        && !lower.endsWith(":cloud")
+                        && !lower.endsWith("-cloud")
+                        && !details.has("remote_host")
+                        && !details.has("remote_model")) {
                     var capabilities = details.getAsJsonArray("capabilities");
-                    if (capabilities == null || capabilities.asList().stream()
-                            .anyMatch(capability -> capability.getAsString().equals("completion"))) {
+                    if (capabilities == null
+                            || capabilities.asList().stream()
+                                    .anyMatch(
+                                            capability ->
+                                                    capability
+                                                            .getAsString()
+                                                            .equals("completion"))) {
                         models.add(name);
                     }
                 }
@@ -72,9 +94,12 @@ record ModelProvider(URI endpoint, String model, Integer seed) {
     }
 
     void pull(Consumer<String> progress) throws IOException, InterruptedException {
-        if (!DOWNLOADABLE.contains(model)) throw new IOException("Choose a model from the download catalog.");
-        var request = post("/api/pull", Map.of("model", model, "stream", true))
-                .timeout(Duration.ofMinutes(45)).build();
+        if (!DOWNLOADABLE.contains(model))
+            throw new IOException("Choose a model from the download catalog.");
+        var request =
+                post("/api/pull", Map.of("model", model, "stream", true))
+                        .timeout(Duration.ofMinutes(45))
+                        .build();
         var response = HTTP.send(request, HttpResponse.BodyHandlers.ofLines());
         try (var stream = response.body()) {
             requireSuccess(response.statusCode());
@@ -85,11 +110,18 @@ record ModelProvider(URI endpoint, String model, Integer seed) {
                 String line = lines.next();
                 if (line.isBlank()) continue;
                 var event = JsonParser.parseString(line).getAsJsonObject();
-                if (event.has("error")) throw new IOException("Ollama could not download this model.");
+                if (event.has("error"))
+                    throw new IOException("Ollama could not download this model.");
                 String status = event.get("status").getAsString();
                 if ("success".equals(status)) return;
-                if (event.has("total") && event.has("completed") && event.get("total").getAsLong() > 0) {
-                    int percent = (int) (100.0 * event.get("completed").getAsLong() / event.get("total").getAsLong());
+                if (event.has("total")
+                        && event.has("completed")
+                        && event.get("total").getAsLong() > 0) {
+                    int percent =
+                            (int)
+                                    (100.0
+                                            * event.get("completed").getAsLong()
+                                            / event.get("total").getAsLong());
                     status = "Downloading layer " + percent + "%";
                 }
                 if (!previous.equals(status)) {
@@ -106,68 +138,205 @@ record ModelProvider(URI endpoint, String model, Integer seed) {
     }
 
     StructureBlueprint generate(String input) throws IOException, InterruptedException {
-        if (input == null || input.isBlank() || input.length() > MAX_PROMPT_LENGTH) {
+        return design(input, null);
+    }
+
+    StructureBlueprint revise(StructureBlueprint previous, String instruction)
+            throws IOException, InterruptedException {
+        return design(instruction, java.util.Objects.requireNonNull(previous));
+    }
+
+    private StructureBlueprint design(String input, StructureBlueprint previous)
+            throws IOException, InterruptedException {
+        if (input == null || input.isBlank() || input.length() > MAX_PROMPT_LENGTH)
             throw new IOException("Enter a prompt of 1 to " + MAX_PROMPT_LENGTH + " characters.");
-        }
-        BuildSize size;
+        BuildSize.Hints hints;
         try {
-            size = BuildSize.requested(input);
+            hints = BuildSize.hints(input);
         } catch (IllegalArgumentException e) {
             throw new IOException(e.getMessage(), e);
         }
         if (!installed()) throw new IOException("Select an installed local model.");
-        var design = BuildDesign.mentioned(input);
-        if (design != null && (size == null || design.fits(size))) {
-            boolean inferSize = size == null && design.asksForSize(input);
-            String plan = requestBlueprint(input, design.instructions(inferSize), design.schema(inferSize, input));
-            try {
-                var blueprint = design.compile(plan, size, inferSize);
-                if (blueprint != null) return blueprint;
-            } catch (IllegalArgumentException invalidPlan) {
-                // The ordinary generator can still realize a design outside the parametric limits.
-                org.slf4j.LoggerFactory.getLogger(ModelProvider.class).debug("Rejected {} design: {}",
-                        design, invalidPlan.getMessage());
+        var scene = previous == null ? null : BuildScene.from(previous);
+        if (scene != null && !hints.any()) {
+            var recolored = scene.explicitRecolor(input);
+            if (recolored != null) {
+                var result = recolored.blueprint();
+                if (!result.blockIds().equals(previous.blockIds())) return result;
             }
         }
-        String instructions = StructureBlueprint.INSTRUCTIONS + (size == null ? "" : "\n" + size.instructions());
-        var schema = StructureBlueprint.schema(size);
-        String prompt = input;
+        var schema = scene == null ? null : BuildScene.editSchema(scene.parts.size());
+        String instructions = scene == null ? BuildScene.DESIGN : BuildScene.EDIT;
+        BuildSize size =
+                hints.complete()
+                        ? hints.resolve(new BuildSize(1, 1, 1))
+                        : previous != null && hints.any()
+                                ? hints.resolve(BuildSize.measured(previous.blockIds().keySet()))
+                                : null;
+        if (size != null)
+            instructions +=
+                    "\nRequired total block dimensions in width, height, depth order: " + size;
+        String original =
+                scene == null ? input : scene.indexedDescription() + "\nEdit requested: " + input;
+        String prompt = original;
+        StructureBlueprint fallback = null;
+        int priorProblems = Integer.MAX_VALUE;
         for (int attempt = 0; ; attempt++) {
-            String candidate = requestBlueprint(prompt, instructions, schema);
+            String response = chat(prompt, instructions, schema, 2600, true);
             try {
-                var blueprint = StructureBlueprint.parseGenerated(candidate);
-                if (size != null) size.check(blueprint.blockIds().keySet());
-                return blueprint;
-            } catch (IllegalArgumentException invalid) {
-                if (attempt == 1) throw new IOException(invalid.getMessage(), invalid);
-                instructions += "\nYour previous design was rejected. " + invalid.getMessage()
-                        + " Correct this while preserving the player's requested design.";
-                prompt = input + "\nPrevious draft (up to 2400 characters):\n"
-                        + candidate.substring(0, Math.min(2400, candidate.length()));
+                var value = JsonParser.parseString(response).getAsJsonObject();
+                var candidate =
+                        scene != null
+                                ? scene.edit(value, size)
+                                : fallback == null
+                                        ? BuildScene.generate(value, hints, input)
+                                        : BuildScene.attached(value, hints);
+                var result = candidate.blueprint();
+                if (scene == null && fallback != null) {
+                    // Cross-check named part placement separately from numerical dimensions.
+                    String names =
+                            String.join(
+                                    "; ",
+                                    candidate.parts.stream().map(BuildScene.Part::label).toList());
+                    try {
+                        var directions =
+                                JsonParser.parseString(
+                                                chat(
+                                                        original + "\nNamed parts:\n" + names,
+                                                        BuildScene.ORIENT,
+                                                        null,
+                                                        900,
+                                                        true))
+                                        .getAsJsonObject();
+                        var oriented =
+                                BuildScene.attached(
+                                        value, hints, BuildScene.orientations(directions));
+                        var orientedResult = oriented.blueprint();
+                        var bounds = BuildSize.measured(orientedResult.blockIds().keySet());
+                        hints.resolve(bounds).check(orientedResult.blockIds().keySet());
+                        if (oriented.review(orientedResult).penalty()
+                                <= candidate.review(result).penalty()) {
+                            candidate = oriented;
+                            result = orientedResult;
+                        }
+                    } catch (RuntimeException | IOException ignored) {
+                        // The completed geometry remains usable if the optional orientation review
+                        // fails.
+                    }
+                }
+                BuildSize measured = BuildSize.measured(result.blockIds().keySet());
+                if (hints.any()) hints.resolve(measured).check(result.blockIds().keySet());
+                if (previous != null && previous.blockIds().equals(result.blockIds()))
+                    throw new IllegalArgumentException(
+                            "The edit did not change any occupied block or material.");
+                if (scene == null) {
+                    var review = candidate.review(result);
+                    if (fallback != null && priorProblems <= review.penalty()) return fallback;
+                    if (attempt == 0 && !review.warnings().isEmpty()) {
+                        fallback = result;
+                        priorProblems = review.penalty();
+                        // Rebuild using face-to-face attachments when absolute placement hides or
+                        // disconnects parts.
+                        instructions = BuildScene.ATTACH;
+                        prompt = original;
+                        continue;
+                    }
+                }
+                return result;
+            } catch (RuntimeException invalid) {
+                if (fallback != null) return fallback;
+                if (attempt == 1) {
+                    if (scene == null
+                            && !String.valueOf(invalid.getMessage()).startsWith("Requested ")) {
+                        // After two malformed free-form replies, constrain the model to valid block
+                        // IDs,
+                        // primitives and attachment positions while it designs a fresh scene.
+                        var answer =
+                                chat(
+                                        original,
+                                        BuildScene.ATTACH,
+                                        BuildScene.attachmentSchema(),
+                                        2200,
+                                        true);
+                        try {
+                            var recovered =
+                                    BuildScene.attached(
+                                                    JsonParser.parseString(answer)
+                                                            .getAsJsonObject(),
+                                                    hints)
+                                            .blueprint();
+                            var bounds = BuildSize.measured(recovered.blockIds().keySet());
+                            hints.resolve(bounds).check(recovered.blockIds().keySet());
+                            return recovered;
+                        } catch (RuntimeException malformed) {
+                            invalid.addSuppressed(malformed);
+                        }
+                    }
+                    throw new IOException(
+                            "Could not build the scene: " + invalid.getMessage(), invalid);
+                }
+                prompt =
+                        original
+                                + "\nPrevious response: "
+                                + response.substring(0, Math.min(3500, response.length()))
+                                + "\nCorrect this problem: "
+                                + invalid.getMessage();
             }
         }
     }
 
-    private String requestBlueprint(String input, String instructions, JsonObject schema) throws IOException, InterruptedException {
-        var options = new java.util.HashMap<String, Object>(Map.of(
-                "temperature", 0.1, "repeat_penalty", 1.05, "num_ctx", 8_192, "num_predict", 4_096));
+    private String chat(
+            String input, String instructions, JsonObject schema, int tokens, boolean structured)
+            throws IOException, InterruptedException {
+        var options =
+                new java.util.HashMap<String, Object>(
+                        Map.of(
+                                "temperature",
+                                0.2,
+                                "repeat_penalty",
+                                1.02,
+                                "presence_penalty",
+                                0,
+                                "num_ctx",
+                                8192,
+                                "num_predict",
+                                tokens));
         if (seed != null) options.put("seed", seed);
-        var request = post("/api/generate", Map.of("model", model, "system", instructions,
-                "prompt", input, "format", schema, "stream", false, "think", false,
-                "options", options))
-                .timeout(Duration.ofMinutes(5)).build();
+        var messages =
+                List.of(
+                        Map.of("role", "system", "content", instructions),
+                        Map.of("role", "user", "content", input));
+        var payload =
+                new java.util.HashMap<String, Object>(
+                        Map.of(
+                                "model",
+                                model,
+                                "messages",
+                                messages,
+                                "stream",
+                                false,
+                                "think",
+                                false,
+                                "options",
+                                options));
+        if (structured) payload.put("format", schema == null ? "json" : schema);
+        var request = post("/api/chat", payload).timeout(Duration.ofMinutes(5)).build();
         String response = send(request);
         try {
             var json = JsonParser.parseString(response).getAsJsonObject();
-            if (!json.get("done").getAsBoolean()) throw new IOException("Ollama did not finish generating.");
-            return json.get("response").getAsString();
+            if (!json.get("done").getAsBoolean())
+                throw new IOException("Ollama did not finish generating.");
+            String content = json.getAsJsonObject("message").get("content").getAsString();
+            if (recordReply != null) recordReply.accept(content);
+            return content;
         } catch (RuntimeException e) {
             throw new IOException("Ollama returned an invalid generation response.", e);
         }
     }
 
     private HttpRequest.Builder post(String path, Map<String, ?> data) {
-        return HttpRequest.newBuilder(endpoint.resolve(path)).header("Content-Type", "application/json")
+        return HttpRequest.newBuilder(endpoint.resolve(path))
+                .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(GSON.toJson(data)));
     }
 
