@@ -38,7 +38,7 @@ final class ModelProviderCheck {
             if (!ModelProvider.localModels(endpoint).equals(List.of("local"))) {
                 throw new AssertionError("Only local completion models should be selectable.");
             }
-            var gate = model.generate("5×5×1 a quartz gateway");
+            var gate = model.generate("5×5×1 an abstract quartz sculpture");
             if (gate.blockIds().size() != 19 || instructions.size() != 2
                     || !instructions.get(1).contains("Requested 5×5×1, got 1×1×1.")) {
                 throw new AssertionError("Generation must retry with the measured size and accept the corrected gate.");

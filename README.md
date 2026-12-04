@@ -6,6 +6,8 @@
 
 Build and place the included Lantern Gate as soon as the Studio opens. For your own designs, enter a prompt and generate the blueprint with a local Ollama model. Generated shapes and materials can vary with the model.
 
+Try `Dragon`, `Красный дракон`, or `9x7x7 A birch cabin with a pitched roof`. For dragons, houses, arches, staircases, sailboats, and trees, the model selects design parameters and the mod builds their geometry. Other subjects use the model's block operations directly. Start a prompt with `custom:` or `свободно:` to use block operations for a familiar subject as well. The preview lets you inspect the result before placing it.
+
 If a build comes out wrong, [open an issue](https://github.com/dzotyara/Text2Craft/issues/new) with the prompt, Ollama model, and a screenshot of the result.
 
 Describe a new adventure for your single-player Minecraft world.
@@ -145,6 +147,23 @@ Clone the repository, set up **JDK 21**, and build from its root:
 On Windows, use `gradlew.bat build`. The installable JAR is in `build/libs`. Run `./gradlew runClient` or `gradlew.bat runClient` to open a development client with a separate game directory.
 
 ### Check local generation quality
+
+The shape benchmark evaluates the occupied blocks after carving. It checks features such as a dragon's raised head, wings, feet, and tail, a walkable passage through an arch, and a continuous climb up a staircase. When the prompt specifies dimensions or a body material, it also checks those requirements. A rejected blueprint counts as a failure. The detailed TSV names each failed check.
+
+With Qwen2.5-Coder 1.5B running in local Ollama and Python 3 installed, run the two suites from the repository root.
+
+```sh
+./gradlew sampleShapes -PsampleSeed=42 -PsampleSuite=shapes
+python3 tools/score_shapes.py build/reports/shapes/shapes/qwen2.5-coder_1.5b-seed-42 --min-pass 14
+./gradlew sampleShapes -PsampleSeed=42 -PsampleSuite=general
+python3 tools/score_shapes.py build/reports/shapes/general/qwen2.5-coder_1.5b-seed-42 --suite general
+```
+
+The first suite has 15 prompts including the literal `Dragon`, Russian descriptions and material or size variations. The second has four subjects outside the six built-in families. Run both before and after a generation change, compare their `quality.tsv` files, then inspect representative builds in the Studio. Each model and seed gets its own directory of blueprints and errors. Set `-PsampleDir=PATH` to keep multiple revisions side by side, `-PbenchModel=MODEL` to change the model, or `-PbenchPort=PORT` to change the local port.
+
+Run `python3 -m unittest discover -s tools` to verify the scorer against a solid pillar and open or obstructed arches. This check can run without Ollama.
+
+### Check dimensions and materials across 30 prompts
 
 With Qwen2.5-Coder 7B installed in a running local Ollama, run `./gradlew ollamaBenchmark` or `gradlew.bat ollamaBenchmark`. Add `-PbenchPort=PORT` for an Ollama instance listening on a different local port. Use `-PbenchLimit=3` for a quick check or `-PbenchModel=MODEL` to compare an installed model.
 

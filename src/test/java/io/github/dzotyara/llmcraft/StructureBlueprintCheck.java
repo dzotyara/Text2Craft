@@ -26,8 +26,8 @@ final class StructureBlueprintCheck {
 
     static void run() {
         var properties = StructureBlueprint.schema(null).getAsJsonObject("properties");
-        expect(List.copyOf(properties.keySet()).equals(List.of("version", "name", "operations")),
-                "Schema follows the blueprint example's property order");
+        expect(List.copyOf(properties.keySet()).equals(List.of("version", "name", "parts", "operations")),
+                "The model describes parts before emitting coordinates");
         var operationTypes = properties.getAsJsonObject("operations").getAsJsonObject("items").getAsJsonArray("anyOf");
         var fillProperties = operationTypes.get(0).getAsJsonObject().getAsJsonObject("properties");
         var carveProperties = operationTypes.get(1).getAsJsonObject().getAsJsonObject("properties");

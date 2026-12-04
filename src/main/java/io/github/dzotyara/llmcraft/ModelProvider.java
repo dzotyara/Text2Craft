@@ -17,7 +17,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 
-record ModelProvider(URI endpoint, String model) {
+record ModelProvider(URI endpoint, String model, Integer seed) {
     static final String LOCAL_MODEL = "qwen2.5-coder:7b";
     static final URI DEFAULT_ENDPOINT = URI.create("http://127.0.0.1:11434");
     static final List<String> DOWNLOADABLE = List.of("qwen2.5-coder:1.5b", "qwen2.5-coder:3b", LOCAL_MODEL);
@@ -30,6 +30,10 @@ record ModelProvider(URI endpoint, String model) {
 
     ModelProvider(String model) {
         this(DEFAULT_ENDPOINT, model);
+    }
+
+    ModelProvider(URI endpoint, String model) {
+        this(endpoint, model, null);
     }
 
     static ModelProvider discover() throws IOException, InterruptedException {
@@ -112,25 +116,45 @@ record ModelProvider(URI endpoint, String model) {
             throw new IOException(e.getMessage(), e);
         }
         if (!installed()) throw new IOException("Select an installed local model.");
+        var design = BuildDesign.mentioned(input);
+        if (design != null && (size == null || design.fits(size))) {
+            boolean inferSize = size == null && design.asksForSize(input);
+            String plan = requestBlueprint(input, design.instructions(inferSize), design.schema(inferSize, input));
+            try {
+                var blueprint = design.compile(plan, size, inferSize);
+                if (blueprint != null) return blueprint;
+            } catch (IllegalArgumentException invalidPlan) {
+                // The ordinary generator can still realize a design outside the parametric limits.
+                org.slf4j.LoggerFactory.getLogger(ModelProvider.class).debug("Rejected {} design: {}",
+                        design, invalidPlan.getMessage());
+            }
+        }
         String instructions = StructureBlueprint.INSTRUCTIONS + (size == null ? "" : "\n" + size.instructions());
         var schema = StructureBlueprint.schema(size);
+        String prompt = input;
         for (int attempt = 0; ; attempt++) {
+            String candidate = requestBlueprint(prompt, instructions, schema);
             try {
-                var blueprint = StructureBlueprint.parseGenerated(requestBlueprint(input, instructions, schema));
+                var blueprint = StructureBlueprint.parseGenerated(candidate);
                 if (size != null) size.check(blueprint.blockIds().keySet());
                 return blueprint;
             } catch (IllegalArgumentException invalid) {
                 if (attempt == 1) throw new IOException(invalid.getMessage(), invalid);
                 instructions += "\nYour previous design was rejected. " + invalid.getMessage()
                         + " Correct this while preserving the player's requested design.";
+                prompt = input + "\nPrevious draft (up to 2400 characters):\n"
+                        + candidate.substring(0, Math.min(2400, candidate.length()));
             }
         }
     }
 
     private String requestBlueprint(String input, String instructions, JsonObject schema) throws IOException, InterruptedException {
+        var options = new java.util.HashMap<String, Object>(Map.of(
+                "temperature", 0.1, "repeat_penalty", 1.05, "num_ctx", 8_192, "num_predict", 4_096));
+        if (seed != null) options.put("seed", seed);
         var request = post("/api/generate", Map.of("model", model, "system", instructions,
                 "prompt", input, "format", schema, "stream", false, "think", false,
-                "options", Map.of("temperature", 0.1, "repeat_penalty", 1.05, "num_ctx", 8_192, "num_predict", 4_096)))
+                "options", options))
                 .timeout(Duration.ofMinutes(5)).build();
         String response = send(request);
         try {

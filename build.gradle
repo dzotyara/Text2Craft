@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'io.github.dzotyara'
-version = '0.1.0'
+version = '0.1.1'
 
 dependencies {
     minecraft 'com.mojang:minecraft:1.21.1'
@@ -51,4 +51,17 @@ tasks.register('ollamaBenchmark', JavaExec) {
             providers.gradleProperty('benchModel').getOrElse('qwen2.5-coder:7b'),
             layout.buildDirectory.dir("reports/${report}").get().asFile.absolutePath,
             providers.gradleProperty('benchLimit').getOrElse('30'), exactSize
+}
+
+tasks.register('sampleShapes', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'io.github.dzotyara.llmcraft.ShapeSamples'
+    def model = providers.gradleProperty('benchModel').getOrElse('qwen2.5-coder:1.5b')
+    def seed = providers.gradleProperty('sampleSeed').getOrElse('42')
+    def suite = providers.gradleProperty('sampleSuite').getOrElse('shapes')
+    def run = model.replaceAll('[^A-Za-z0-9._-]', '_') + '-seed-' + seed
+    def samples = layout.buildDirectory.dir("reports/shapes/${suite}/${run}")
+    args providers.gradleProperty('benchPort').getOrElse('11434'), model,
+            providers.gradleProperty('sampleDir').getOrElse(samples.get().asFile.absolutePath), seed, suite
 }
