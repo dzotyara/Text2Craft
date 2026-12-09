@@ -8,10 +8,10 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Map;
 import java.util.LinkedHashSet;
-import java.util.Set;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
@@ -144,8 +144,7 @@ final class StudioSession {
             endpoint = connection.endpoint();
             installedModels = connection.models();
             if (selected == null || (!installedModels.contains(selected) && !ModelProvider.DOWNLOADABLE.contains(selected))) {
-                selected = installedModels.isEmpty() || installedModels.contains(ModelProvider.LOCAL_MODEL)
-                        ? ModelProvider.LOCAL_MODEL : installedModels.getFirst();
+                selected = ModelProvider.preferred(installedModels);
             }
             choose(selected);
             if (install && !ready) download(client);
@@ -244,8 +243,37 @@ final class StudioSession {
                 return;
             }
             var blueprint = result.result();
-            if (visible) history.setPrompt(prompt);
-            var updated = history.appendTo(project, parent, input, blueprint);
+            if (previous != null
+                                            && previous.blockIds().equals(blueprint.blockIds())) {
+                                        history.noteRetainedEdit(
+                                                project,
+                                                parent,
+                                                input
+                                                        + "\n"
+                                                        + result.critique()
+                                                        + "\n"
+                                                        + result.comparison());
+                                        persist();
+                                        if (visible)
+                                            status =
+                                                    result.status().display
+                                                            + " · previous version retained";
+                                        message(
+                                                client,
+                                                "Session "
+                                                        + (project + 1)
+                                                        + " · previous version retained.");
+                                        return;
+                                    }
+                                    if (visible) history.setPrompt(prompt);
+                                    String audit = result.critique();
+                                    if (!result.comparison().isBlank())
+                                        audit +=
+                                                "\n\n"
+                                                        + result.status().display
+                                                        + "\n"
+                                                        + result.comparison();
+            var updated = history.appendTo(project, parent, input, blueprint, audit);
             persist();
             long seconds = (System.nanoTime() - owner.started()) / 1_000_000_000;
             if (visible && updated.selected() == updated.versions().size()) {

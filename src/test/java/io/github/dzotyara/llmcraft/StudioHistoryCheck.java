@@ -14,6 +14,7 @@ final class StudioHistoryCheck {
             var blue = StructureBlueprint.parse(original.json().replace("quartz_block", "blue_concrete"));
             history.append("A lantern gate", original);
             history.append("Make the frame blue", blue);
+            history.noteRetainedEdit(0,1,"A requested addition obscured the opening.");
             history.selectVersion(1);
             history.append("Double the lantern", StructureBlueprint.parse(original.json().replace("sea_lantern", "glowstone")));
             history.setPrompt("Add stairs");
@@ -25,6 +26,7 @@ final class StudioHistoryCheck {
             expect(resumed.active() == 1 && resumed.blueprint() == null, "Reopen the selected empty session");
             expect(resumed.current().prompt().equals("A glass tower\nLeave the top open."), "Resume the unfinished multiline prompt");
             resumed.selectProject(0);
+            expect(resumed.current().versions().getFirst().retainedEdit().contains("opening"), "Retained edit audit survives reload");
             expect(resumed.current().versions().size() == 3 && resumed.current().selected() == 3, "All three versions survive");
             expect(resumed.current().versions().get(2).parent() == 1, "An edit from v1 branches without replacing v2");
             expect(resumed.current().prompt().equals("Add stairs"), "Switching sessions restores independent input");

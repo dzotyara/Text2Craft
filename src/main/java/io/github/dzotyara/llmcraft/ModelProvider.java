@@ -46,8 +46,11 @@ record ModelProvider(URI endpoint, String model, Integer seed, Consumer<String> 
 
     static ModelProvider discover() throws IOException, InterruptedException {
         var models = localModels(DEFAULT_ENDPOINT);
-        return new ModelProvider(
-                models.isEmpty() || models.contains(LOCAL_MODEL) ? LOCAL_MODEL : models.getFirst());
+        return new ModelProvider(preferred(models));
+    }
+
+    static String preferred(List<String> models) {
+        return models.isEmpty() || models.contains(LOCAL_MODEL) ? LOCAL_MODEL : models.getFirst();
     }
 
     boolean installed() throws IOException, InterruptedException {
@@ -153,19 +156,95 @@ record ModelProvider(URI endpoint, String model, Integer seed, Consumer<String> 
 
     VisualReview.Result reviewed(String input, StructureBlueprint previous, Consumer<String> stage)
             throws IOException, InterruptedException {
-        var draft = design(input, previous);
-        return new VisualReview(this).inspect(input, previous, draft, stage);
+        if (input == null || input.isBlank() || input.length() > MAX_PROMPT_LENGTH)
+            throw new IOException("Enter a prompt of 1 to " + MAX_PROMPT_LENGTH + " characters.");
+        var caps = capabilities();
+        BuildSize.Hints hints;
+        try {
+            hints = BuildSize.hints(input);
+        } catch (IllegalArgumentException invalid) {
+            throw new IOException(invalid.getMessage(), invalid);
+        }
+        StructureBlueprint draft = null;
+        boolean reconstructed = false;
+        if (previous == null) {
+            var generator = ReferenceGenerator.installed();
+            if (generator != null) {
+                stage.accept("Reconstructing a local 3D reference…");
+                try {
+                    draft = generator.generate(input, seed == null ? DEFAULT_SEED : seed, hints);
+                    reconstructed = true;
+                } catch (IOException | RuntimeException unavailable) {
+                    stage.accept("Reference unavailable · sculpting from text…");
+                }
+            }
+            if (draft == null && caps.contains("vision")) {
+                stage.accept("Sculpting the silhouette…");
+                try {
+                    draft = sculpt(input, hints);
+                } catch (IOException | RuntimeException invalid) {
+                    /* Try the editable scene grammar below. */
+                }
+            }
+        }
+        if (draft == null) {
+            try {
+                draft = design(input, previous);
+            } catch (IOException | RuntimeException invalid) {
+                if (previous == null) throw invalid;
+                // The targeted visual repair can still propose a valid patch against the parent.
+                draft = previous;
+            }
+        }
+        var audit = new VisualReview(this).inspect(input, previous, draft, stage, caps);
+        if (previous != null) return audit;
+        String origin =
+                reconstructed
+                        ? "Generated with local FLUX.2 and TripoSR."
+                        : "Generated with local text geometry.";
+        return new VisualReview.Result(
+                audit.initial(),
+                audit.result(),
+                audit.status(),
+                origin + "\n" + audit.critique(),
+                audit.comparison());
     }
 
-    boolean hasVision() throws IOException, InterruptedException {
-        var request =
-                post("/api/show", Map.of("model", model)).timeout(Duration.ofSeconds(15)).build();
-        var caps =
-                JsonParser.parseString(send(request))
-                        .getAsJsonObject()
-                        .getAsJsonArray("capabilities");
-        return caps != null
-                && caps.asList().stream().anyMatch(e -> "vision".equals(e.getAsString()));
+    java.util.Set<String> capabilities() throws InterruptedException {
+        try {
+            var request =
+                    post("/api/show", Map.of("model", model))
+                            .timeout(Duration.ofSeconds(15))
+                            .build();
+            var caps =
+                    JsonParser.parseString(send(request))
+                            .getAsJsonObject()
+                            .getAsJsonArray("capabilities");
+            var result = new java.util.HashSet<String>();
+            if (caps != null) for (var cap : caps) result.add(cap.getAsString());
+            return result;
+        } catch (IOException | RuntimeException unavailable) {
+            return java.util.Set.of();
+        }
+    }
+
+    StructureBlueprint sculpt(String request, BuildSize.Hints hints)
+            throws IOException, InterruptedException {
+        String brief = complete(request, Sculpture.BRIEF, null, 400, List.of(), false);
+        String task = "Player request: " + request + "\nSpatial design brief:\n" + brief;
+        for (int attempt = 0; ; attempt++) {
+            String reply =
+                    complete(task, Sculpture.DESIGN, Sculpture.SCHEMA, 3200, List.of(), true);
+            try {
+                return Sculpture.build(JsonParser.parseString(reply).getAsJsonObject(), hints);
+            } catch (RuntimeException invalid) {
+                if (attempt > 0) throw invalid;
+                task +=
+                        "\nPrevious geometry failed validation: "
+                                + invalid.getMessage()
+                                + ". Produce a complete valid scene.";
+            }
+        }
     }
 
     private StructureBlueprint design(String input, StructureBlueprint previous)
@@ -313,6 +392,17 @@ record ModelProvider(URI endpoint, String model, Integer seed, Consumer<String> 
     String visualChat(
             String input, String instructions, JsonObject schema, int tokens, List<String> images)
             throws IOException, InterruptedException {
+        return complete(input, instructions, schema, tokens, images, true);
+    }
+
+    private String complete(
+            String input,
+            String instructions,
+            JsonObject schema,
+            int tokens,
+            List<String> images,
+            boolean structured)
+            throws IOException, InterruptedException {
         var options =
                 new java.util.HashMap<String, Object>(
                         Map.of(
@@ -343,7 +433,7 @@ record ModelProvider(URI endpoint, String model, Integer seed, Consumer<String> 
                                 false,
                                 "options",
                                 options));
-        payload.put("format", schema == null ? "json" : schema);
+        if (structured) payload.put("format", schema == null ? "json" : schema);
         var request = post("/api/chat", payload).timeout(Duration.ofMinutes(5)).build();
         String response = send(request);
         try {

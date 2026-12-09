@@ -5,7 +5,7 @@
 /run/
 /logs/
 /.idea/
-/tools/__pycache__/
+__pycache__/
 *.iml
 /dzotyara-under-1mb.png
 /src/main/resources/assets/llmcraft/textures/item/thunder_hammer.png

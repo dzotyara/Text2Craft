@@ -101,11 +101,8 @@ final class ModelProviderCheck {
                     || instructions.size() != 5)
                 throw new AssertionError("Sizes inside prose are details.");
             var edited = model.revise(generated, "make the rim gold");
-            if (!edited.blockIds().keySet().equals(generated.blockIds().keySet())
-                    || !edited.blockIds().containsValue("gold_block")
-                    || generated.blockIds().containsValue("gold_block"))
-                throw new AssertionError(
-                        "Recolor must preserve occupied positions and the previous revision.");
+            if (!edited.blockIds().equals(generated.blockIds()))
+                throw new AssertionError("An unverified edit must retain the saved version.");
             if (model.generate("a short stone column").blockIds().size() != 3
                     || instructions.size() != 9)
                 throw new AssertionError(

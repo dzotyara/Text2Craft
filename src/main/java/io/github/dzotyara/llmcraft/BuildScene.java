@@ -131,17 +131,25 @@ final class BuildScene {
     }
 
     static BuildScene rebuild(JsonObject value, BuildSize.Hints hints) {
-        var parts = parts(value);
+        return sculpted(text(value, "name"), parts(value), hints);
+    }
+
+    static BuildScene sculpted(String name, List<Part> parts, BuildSize.Hints hints) {
+        if (name.isBlank()
+                || name.length() > 48
+                || name.codePoints().anyMatch(Character::isISOControl))
+            throw bad("Invalid scene name");
         var solids = parts.stream().filter(part -> !part.shape().equals("cut")).toList();
         if (solids.isEmpty()) throw bad("A repair needs solid geometry");
         int[] axes = {extent(solids, Part::x), extent(solids, Part::y), extent(solids, Part::z)};
+        double scale = Math.min(1, 24.0 / java.util.Arrays.stream(axes).max().orElseThrow());
         var bounds =
                 hints.resolve(
                         new BuildSize(
-                                Math.min(24, axes[0]),
-                                Math.min(24, axes[1]),
-                                Math.min(24, axes[2])));
-        return fit(text(value, "name"), parts, bounds);
+                                Math.max(1, (int) Math.round(axes[0] * scale)),
+                                Math.max(1, (int) Math.round(axes[1] * scale)),
+                                Math.max(1, (int) Math.round(axes[2] * scale))));
+        return fit(name, parts, bounds);
     }
 
     static JsonObject attachmentSchema() {
@@ -195,28 +203,39 @@ final class BuildScene {
     }
 
     static JsonObject editSchema(int parts) {
-        var idx = numbers(0, parts - 1);
-        var ops =
-                List.of(
-                        object(
-                                fields(
-                                        "op",
-                                        Map.of("const", "recolor"),
-                                        "index",
-                                        idx,
-                                        "material",
-                                        Map.of("enum", StructureBlueprint.MATERIALS))),
-                        object(
-                                fields(
-                                        "op",
-                                        Map.of("const", "replace"),
-                                        "index",
-                                        idx,
-                                        "part",
-                                        partSchema())),
-                        object(fields("op", Map.of("const", "remove"), "index", idx)),
-                        object(fields("op", Map.of("const", "add"), "part", partSchema())));
-        return GSON.toJsonTree(object(fields("changes", array(Map.of("anyOf", ops), 0, 48))))
+        return patchSchema(numbers(0, parts - 1), 48);
+    }
+
+    static JsonObject repairSchema(Set<Integer> editable) {
+        return patchSchema(
+                editable.isEmpty() ? null : Map.of("enum", editable.stream().sorted().toList()), 4);
+    }
+
+    private static JsonObject patchSchema(Map<String, ?> indices, int limit) {
+        var ops = new ArrayList<Map<String, Object>>();
+        ops.add(object(fields("op", Map.of("const", "add"), "part", partSchema())));
+        if (indices != null) {
+            ops.add(
+                    object(
+                            fields(
+                                    "op",
+                                    Map.of("const", "recolor"),
+                                    "index",
+                                    indices,
+                                    "material",
+                                    Map.of("enum", StructureBlueprint.MATERIALS))));
+            ops.add(
+                    object(
+                            fields(
+                                    "op",
+                                    Map.of("const", "replace"),
+                                    "index",
+                                    indices,
+                                    "part",
+                                    partSchema())));
+            ops.add(object(fields("op", Map.of("const", "remove"), "index", indices)));
+        }
+        return GSON.toJsonTree(object(fields("changes", array(Map.of("anyOf", ops), 0, limit))))
                 .getAsJsonObject();
     }
 
@@ -248,9 +267,15 @@ final class BuildScene {
         }
     }
 
-    record Part(String label, String shape, String material, Range x, Range y, Range z) {
+    record Part(String label, String shape, String material, Range x, Range y, Range z,
+            VoxelStencil stencil) {
+        Part(String label, String shape, String material, Range x, Range y, Range z) {
+            this(label, shape, material, x, y, z, null);
+        }
+
         JsonObject json() {
-            return GSON.toJsonTree(
+            var value =
+                    GSON.toJsonTree(
                             fields(
                                     "label",
                                     label,
@@ -265,24 +290,36 @@ final class BuildScene {
                                     "z",
                                     List.of(z.a, z.b)))
                     .getAsJsonObject();
+            if (stencil != null) value.add("stencil", stencil.json());
+            return value;
         }
 
         static Part read(JsonObject p) {
-            if (!p.keySet().equals(Set.of("label", "shape", "material", "x", "y", "z")))
+            boolean stamped = p.has("stencil");
+            if (!p.keySet()
+                    .equals(
+                            stamped
+                                    ? Set.of("label", "shape", "material", "x", "y", "z", "stencil")
+                                    : Set.of("label", "shape", "material", "x", "y", "z")))
                 throw bad("Unexpected part fields");
             String label = text(p, "label");
             String shape = text(p, "shape");
             String material = text(p, "material");
-            if (!SHAPES.contains(shape) || !StructureBlueprint.MATERIALS.contains(material))
+            if (!(stamped ? shape.equals("stencil") : SHAPES.contains(shape)) || !StructureBlueprint.MATERIALS.contains(material))
                 throw bad("Unknown primitive or material");
-            return new Part(label, shape, material, range(p, "x"), range(p, "y"), range(p, "z"));
+            return new Part(label, shape, material, range(p, "x"), range(p, "y"), range(p, "z"),
+                    stamped ? VoxelStencil.read(p.getAsJsonObject("stencil")) : null);
         }
 
         Part recolor(String value) {
-            return new Part(label, shape, value, x, y, z);
+            return new Part(label, shape, value, x, y, z, stencil);
         }
 
         void draw(Map<BlockPos, String> blocks) {
+            if (stencil != null) {
+                stencil.draw(blocks, this);
+                return;
+            }
             if (shape.equals("beam")) {
                 // A six-connected line, including diagonal joints at every voxel transition.
                 int steps =
@@ -823,7 +860,7 @@ final class BuildScene {
                         new Range(Math.clamp(r.a, lo[i], hi[i]), Math.clamp(r.b, lo[i], hi[i]))
                                 .fit(lo[i], hi[i], lengths[i]);
             }
-            if (!outside) scaled.add(new Part(p.label, p.shape, p.material, s[0], s[1], s[2]));
+            if (!outside) scaled.add(new Part(p.label, p.shape, p.material, s[0], s[1], s[2], p.stencil));
         }
         return new BuildScene(name, scaled);
     }
@@ -904,13 +941,42 @@ final class BuildScene {
         return null;
     }
 
+    Map<BlockPos, String> protectedBlocks(Set<Integer> editable) {
+        var kept = new HashMap<BlockPos, String>();
+        for (int i = 0; i < parts.size(); i++) {
+            var part = parts.get(i);
+            if (part.shape.equals("cut") || !editable.contains(i)) part.draw(kept);
+            else {
+                var painted = new HashMap<BlockPos, String>();
+                part.draw(painted);
+                kept.keySet().removeAll(painted.keySet());
+            }
+        }
+        return kept;
+    }
+
+    Set<BlockPos> protectedOpenings(Set<Integer> editable, Map<BlockPos, String> occupied) {
+        var air = new java.util.HashSet<BlockPos>();
+        for (int i = 0; i < parts.size(); i++) {
+            var p = parts.get(i);
+            if (editable.contains(i) || !p.shape.equals("cut")) continue;
+            for (var pos :
+                    BlockPos.iterate(p.x.lo(), p.y.lo(), p.z.lo(), p.x.hi(), p.y.hi(), p.z.hi()))
+                if (!occupied.containsKey(pos)) air.add(pos.toImmutable());
+        }
+        return air;
+    }
+
     String indexedDescription() {
         var text =
                 new StringBuilder("Name: ")
                         .append(name)
                         .append("\nExisting parts, with exact zero-based index:\n");
-        for (int i = 0; i < parts.size(); i++)
-            text.append(i).append(": ").append(parts.get(i).json()).append('\n');
+        for (int i = 0; i < parts.size(); i++) {
+            var summary = parts.get(i).json();
+            summary.remove("stencil");
+            text.append(i).append(": ").append(summary).append('\n');
+        }
         return text.toString();
     }
 

@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'io.github.dzotyara'
-version = '0.3.0'
+version = '0.4.0'
 
 dependencies {
     minecraft 'com.mojang:minecraft:1.21.1'
@@ -23,6 +23,7 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 processResources {
+    exclude '**/__pycache__/**', '**/*.pyc'
     inputs.property 'version', project.version
     filesMatching('fabric.mod.json') {
         expand version: project.version

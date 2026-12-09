@@ -296,7 +296,14 @@ final class StudioScreen extends Screen {
 
     private void openViews() {
         var version = session.draft();
-        if (version != null) client.setScreen(new ReviewViewsScreen(this, version));
+        if (version != null) {
+            var project = session.history.current();
+            var selected = project.versions().get(project.selected() - 1);
+            String review = selected.review();
+            if (!selected.retainedEdit().isBlank())
+                review += "\n\nLatest edit kept this version\n" + selected.retainedEdit();
+            client.setScreen(new ReviewViewsScreen(this, version, review));
+        }
     }
 
     private void openModelSetup() {

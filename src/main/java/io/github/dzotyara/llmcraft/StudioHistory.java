@@ -14,10 +14,16 @@ import java.util.Objects;
 
 /** Studio sessions use one-based version numbers. Zero selects an empty session. */
 final class StudioHistory {
-    record Version(int parent, String instruction, String blueprint) {
+    record Version(int parent, String instruction, String blueprint, String review, String retainedEdit) {
+        Version(int parent, String instruction, String blueprint) {
+            this(parent, instruction, blueprint, "", "");
+        }
+
         Version {
             Objects.requireNonNull(instruction);
             Objects.requireNonNull(blueprint);
+            if (review == null) review = "";
+            if (retainedEdit == null) retainedEdit = "";
         }
     }
 
@@ -132,10 +138,19 @@ final class StudioHistory {
 
     /** A background reply belongs to the project and parent version that were sent to the model. */
     Project appendTo(int projectIndex, int parent, String instruction, StructureBlueprint blueprint) {
+        return appendTo(projectIndex, parent, instruction, blueprint, "");
+    }
+
+    Project appendTo(
+            int projectIndex,
+            int parent,
+            String instruction,
+            StructureBlueprint blueprint,
+            String review) {
         Project project = projects.get(projectIndex);
         if (parent < 0 || parent > project.versions().size()) throw new IllegalArgumentException("Invalid base version");
         var versions = new ArrayList<>(project.versions());
-        versions.add(new Version(parent, instruction, blueprint.json()));
+        versions.add(new Version(parent, instruction, blueprint.json(), review, ""));
         int selected = project.selected() == parent ? versions.size() : project.selected();
         String name = project.versions().isEmpty() ? blueprint.name() : project.name();
         String prompt = project.selected() == parent && project.prompt().strip().equals(instruction) ? "" : project.prompt();
@@ -143,6 +158,19 @@ final class StudioHistory {
         projects.set(projectIndex, updated);
         changed();
         return updated;
+    }
+
+    void noteRetainedEdit(int projectIndex, int number, String evidence) {
+        var project = projects.get(projectIndex);
+        var versions = new ArrayList<>(project.versions());
+        var v = versions.get(number - 1);
+        versions.set(
+                number - 1,
+                new Version(v.parent(), v.instruction(), v.blueprint(), v.review(), evidence));
+        projects.set(
+                projectIndex,
+                new Project(project.name(), project.prompt(), project.selected(), versions));
+        changed();
     }
 
     private void replace(Project project) {

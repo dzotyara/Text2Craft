@@ -6,7 +6,7 @@
 
 Build and place the included Lantern Gate as soon as the Studio opens. For your own designs, enter a prompt and generate the blueprint with a local Ollama model. Generated shapes and materials can vary with the model.
 
-Try `Dragon`, `Дубовый стул на четырёх ножках`, or `7x12x7 A striped lighthouse`. The model designs named parts for each request and chooses the overall width, height, and depth. Studio uses seed 42 for reproducible requests with the same model and Ollama version. Its building tools include solid, rounded, hollow and tapered volumes, beams, and cuts. Every generated subject uses the same tools.
+Try `Dragon`, `Дубовый стул на четырёх ножках`, or `7x12x7 A striped lighthouse`. Studio generates editable parts for each request and selects the overall width, height and depth. Studio supplies seed 42. A saved session preserves the exact blocks; separate model runs can choose different repairs. Its building tools include solid, rounded, hollow and tapered volumes, beams, and cuts. Every generated subject uses the same tools.
 
 If a build comes out wrong, [open an issue](https://github.com/dzotyara/Text2Craft/issues/new) with the prompt, Ollama model, and a screenshot of the result.
 
@@ -86,7 +86,19 @@ For a separately installed Ollama, start the application or run `ollama serve`, 
 
 ### How visual review works
 
-After generating a draft, Studio renders the occupied blocks from the front, right, top and rear three-quarter view. The local vision model receives the four views and your original request. If it identifies missing or misplaced details, it proposes a new build and compares both render sheets. The editor keeps the proposal only when the model chooses it. For edits, the reviewer also sees the version you started from. The F8 status shows inspection, repair and comparison while they run. Choose **Four Views** next to the preview to inspect the same render sheet at full size. It is also available under **Versions** on smaller screens.
+Studio renders each build from the front, right, top and rear three-quarter angle. The model derives a checklist from the request and inspects one feature per vision call. Each candidate uses the same checklist. A revised version must improve at least one feature and maintain every other score. When editing a session, Studio checks against the selected parent and locks the occupied coordinates and materials of unrelated parts. Studio also checks through-openings in five projections of locked geometry. For an additive edit, it shows the reviewer both the whole result and the newly added blocks in isolation. A rejected edit leaves the selected version in place. Open **Four Views → Detail Check** to read the evidence and the reason for the last decision. Exact material replacements are checked block by block.
+
+### Optional 3D generator for Apple Silicon
+
+With the visual generator installed, Studio draws a reference with FLUX.2-klein-4B, reconstructs its three-dimensional density and color with TripoSR, and selects Minecraft blocks from the available palette. It chooses the resolution from shape complexity within the 24-block side and 4,096-block limits. Explicit dimensions still take priority. The same models process every subject. The smaller text-based geometry generator remains available on other installations.
+
+From the repository, with Python and `uv` installed, run the following command using the game directory of your Fabric profile. The installer uses a Python 3.12 environment scoped to the profile, reuses cached FLUX weights, verifies both TripoSR files and supports `--offline --weights DIRECTORY` for pre-downloaded files. Rendering and review run locally.
+
+```sh
+python3 tools/setup_visual_mac.py "$HOME/Library/Application Support/minecraft/installations/Text2Craft"
+```
+
+The tested installation uses about 15 GB of shared reference-model weights plus the profile environment and 416 MiB of reconstruction weights. Text2Craft records which generator produced each build in **Detail Check**. [FLUX.2-klein-4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B), [TripoSR](https://github.com/VAST-AI-Research/TripoSR), [ONNX conversion and inference contract](https://huggingface.co/fernandotonon/QtMeshEditor-triposr-onnx).
 
 Studio uses the selected model when it supports images, or the installed default Qwen3.5 vision model when available. If inspection or repair fails, the draft remains available in the session with a status message. Rendering uses local Minecraft block colors. These views represent the blueprint's geometry, so they omit in-world lighting, transparency effects and block-state models.
 
@@ -190,3 +202,17 @@ Add `-PbenchExactSize=true` to run the same prompts with explicit dimension pref
 In one Windows run with Ollama 0.40.16, Qwen2.5-Coder 7B, and an RTX 3080 (10 GB), all 30 blueprints passed validation and 13 passed the prompt checks. The first request took 3.0 seconds, and the median of the remaining requests was 0.9 seconds.
 
 On an Apple M5 Pro with Ollama 0.40.16 and Qwen2.5-Coder 1.5B, a run of the same 30 prompts produced 28 valid blueprints and 2 full matches in free text mode. With exact dimensions, 27 passed validation with the requested bounds and 14 matched all prompt checks. Six accepted designs still had a blocked passage. Inspect the preview before placing a generated structure.
+
+
+### 0.4.0 visual QA
+
+At seed 42, the literal request `Dragon` produced a 24 × 20 × 17 sculpture containing 951 blocks. With the prompt hidden, Qwen3.5 identified the new render as a dragon and the 0.3.0 render as a submarine. In a separate F8 run a recolor changed 421 gray-concrete blocks to red, retained every coordinate and left 530 other blocks untouched. The test reloaded the session, verified the placed blocks and undid placement.
+
+| Evaluation set | Visible features, 0.3.0 → 0.4.0 | All three visible, 0.3.0 → 0.4.0 |
+| --- | --- | --- |
+| 12 development checks | 7 → 30 of 36 | 0 → 7 of 12 |
+| 6 subsequent unseen requests | 2 → 11 of 18 | 0 → 1 of 6 |
+
+The 24-prompt pool is in `src/test/resources/quality/detail-pool.tsv`. The two disjoint draws used seeds 43781 and 91837. Three features per prompt were written before generation. The first 12 builds exposed an aperture regression, so their recorded model responses and repair candidates were replayed with the revised selector. Both releases ran live on the six subsequent requests. Codex scored the four block projections with shuffled A/B labels. The teapot showed all three features on the unseen set. The harp was missing its triangular frame, opening and strings.
+
+To replay the shipped evaluation with the optional renderer, set `TEXT2CRAFT_VISUAL_HOME` to the profile’s `config/llmcraft/visual-generator` directory and run `./gradlew sampleVisualPairs -PsampleCases=/path/to/evaluation/all.tsv` using the prompt manifest from the QA archive.

@@ -26,30 +26,24 @@ final class VisualReviewCheck {
         checkVisibleFaces();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var calls = new java.util.concurrent.CopyOnWriteArrayList<JsonObject>();
-        var winner = new java.util.concurrent.atomic.AtomicReference<>("A");
+        var lost = new AtomicBoolean();
+        var same = new AtomicBoolean();
+        var allClear = new AtomicBoolean();
+        var newGeometryClear = new AtomicBoolean();
         var bad = new AtomicBoolean();
-        var match = new AtomicBoolean();
-        var supportsImages = new AtomicBoolean(true);
+        var disabled = new AtomicBoolean();
+        var first = new java.util.concurrent.atomic.AtomicReference<String>();
         server.createContext(
                 "/api/show",
                 h -> {
                     try (h) {
-                        byte[] body =
-                                JSON.toJson(
-                                                Map.of(
-                                                        "capabilities",
-                                                        supportsImages.get()
-                                                                ? List.of("vision")
-                                                                : List.of("completion")))
-                                        .getBytes(StandardCharsets.UTF_8);
-                        h.sendResponseHeaders(200, body.length);
-                        h.getResponseBody().write(body);
+                        send(
+                                h,
+                                Map.of(
+                                        "capabilities",
+                                        disabled.get() ? List.of() : List.of("vision")));
                     }
                 });
-        String remodel =
-                """
-                {"name":"Fixture","parts":[{"label":"open supports","shape":"posts","material":"oak_log","x":[0,6],"y":[0,5],"z":[0,6]},{"label":"top","shape":"box","material":"red_concrete","x":[0,6],"y":[6,6],"z":[0,6]}]}
-                """;
         server.createContext(
                 "/api/chat",
                 h -> {
@@ -61,35 +55,63 @@ final class VisualReviewCheck {
                                                         StandardCharsets.UTF_8))
                                         .getAsJsonObject();
                         calls.add(req);
-                        String sys =
-                                req.getAsJsonArray("messages")
-                                        .get(0)
-                                        .getAsJsonObject()
-                                        .get("content")
-                                        .getAsString();
-                        String reply =
-                                sys.contains("You are inspecting")
-                                        ? (match.get()
-                                                ? "{\"defects\":[]}"
-                                                : "{\"defects\":[\"Missing supports\"]}")
-                                        : sys.contains("Compare two")
-                                                ? JSON.toJson(
-                                                        Map.of(
-                                                                "observations",
-                                                                "Supports and roof visible",
-                                                                "winner",
-                                                                winner.get()))
-                                                : bad.get() ? "{}" : remodel;
-                        byte[] data =
-                                JSON.toJson(
-                                                Map.of(
-                                                        "done",
-                                                        true,
-                                                        "message",
-                                                        Map.of("content", reply)))
-                                        .getBytes(StandardCharsets.UTF_8);
-                        h.sendResponseHeaders(200, data.length);
-                        h.getResponseBody().write(data);
+                        var messages = req.getAsJsonArray("messages");
+                        var sys = messages.get(0).getAsJsonObject().get("content").getAsString();
+                        var user = messages.get(1).getAsJsonObject();
+                        String answer;
+                        if (sys.equals(DetailReview.PLAN)) {
+                            require(
+                                    !user.has("images")
+                                            && !user.get("content")
+                                                    .getAsString()
+                                                    .contains("Existing parts"),
+                                    "independent checklist before seeing geometry");
+                            answer = JSON.toJson(Map.of("criteria", List.of("base", "top")));
+                        } else if (sys.equals(DetailReview.MAP)) {
+                            answer =
+                                    JSON.toJson(
+                                            Map.of(
+                                                    "links",
+                                                    List.of(List.of(0), List.of()),
+                                                    "preserve",
+                                                    List.of(),
+                                                    "editable",
+                                                    List.of()));
+                        } else if (sys.equals(DetailReview.ADDITION)) {
+                            var sheets = user.getAsJsonArray("images");
+                            require(
+                                    sheets.size() == 2 && !sheets.get(0).equals(sheets.get(1)),
+                                    "isolated edit and entire build both inspected");
+                            answer =
+                                    JSON.toJson(
+                                            Map.of(
+                                                    "evidence",
+                                                    "isolated new part",
+                                                    "grade",
+                                                    newGeometryClear.get() ? "clear" : "missing"));
+                        } else if (sys.equals(DetailReview.ASSESS)) {
+                            String png = user.getAsJsonArray("images").get(0).getAsString();
+                            first.compareAndSet(null, png);
+                            boolean original = png.equals(first.get());
+                            boolean base = user.get("content").getAsString().equals("base");
+                            String grade =
+                                    base
+                                            ? (original || !lost.get() ? "clear" : "partial")
+                                            : (original || same.get() ? "missing" : "clear");
+                            answer =
+                                    JSON.toJson(
+                                            Map.of(
+                                                    "evidence",
+                                                    "front silhouette",
+                                                    "grade",
+                                                    allClear.get() ? "clear" : grade));
+                        } else {
+                            answer =
+                                    bad.get()
+                                            ? "{}"
+                                            : "{\"changes\":[{\"op\":\"add\",\"part\":{\"label\":\"top\",\"shape\":\"box\",\"material\":\"red_concrete\",\"x\":[0,0],\"y\":[5,5],\"z\":[0,0]}}]}";
+                        }
+                        send(h, Map.of("done", true, "message", Map.of("content", answer)));
                     }
                 });
         server.start();
@@ -98,83 +120,119 @@ final class VisualReviewCheck {
                     new VisualReview(
                             new ModelProvider(
                                     URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
-                                    "local",
-                                    42));
-            var start = StructureBlueprint.parse(StructureBlueprint.LANTERN_GATE);
-            String prompt = "7x7x7 open support frame";
-            winner.set((prompt.hashCode() & 1) == 0 ? "A" : "B");
-            var good = vision.inspect(prompt, null, start);
-            require(
-                    good.status() == VisualReview.Status.IMPROVED
-                            && good.initial() == start
-                            && !good.result().blockIds().equals(start.blockIds()),
-                    "better visible repair");
-            require(
-                    BuildSize.measured(good.result().blockIds().keySet())
-                            .equals(new BuildSize(7, 7, 7)),
-                    "explicit dimensions");
-            require(calls.size() == 3, "inspection, revision, comparison");
-            var comparison =
-                    calls.getLast()
-                            .getAsJsonArray("messages")
-                            .get(1)
-                            .getAsJsonObject()
-                            .getAsJsonArray("images");
-            require(
-                    comparison.size() == 2 && !comparison.get(0).equals(comparison.get(1)),
-                    "two distinct renders compared");
-            var png =
-                    ImageIO.read(
-                            new ByteArrayInputStream(
-                                    Base64.getDecoder().decode(comparison.get(0).getAsString())));
-            require(
-                    png.getWidth() == VoxelViews.TILE * 2 && png.getHeight() > VoxelViews.TILE * 2,
-                    "four-view PNG");
-            winner.set("tie");
-            require(vision.inspect(prompt, null, start).result() == start, "tie keeps original");
-            bad.set(true);
-            require(
-                    vision.inspect(prompt, null, start).result() == start,
-                    "invalid repair keeps original");
-            match.set(true);
-            calls.clear();
-            require(
-                    vision.inspect(prompt, null, start).status() == VisualReview.Status.MATCH
-                            && calls.size() == 1,
-                    "matching draft does not get rewritten");
-            var first = calls.getFirst().getAsJsonArray("messages").get(1).getAsJsonObject();
-            require(
-                    first.get("content").getAsString().contains(prompt)
-                            && first.getAsJsonArray("images").size() == 1,
-                    "request and multi-view sheet reach model");
-            calls.clear();
-            vision.inspect("repaint the top", start, good.result());
-            require(
-                    calls.getFirst()
-                                    .getAsJsonArray("messages")
-                                    .get(1)
-                                    .getAsJsonObject()
-                                    .getAsJsonArray("images")
-                                    .size()
-                            == 2,
-                    "edits compare reference and draft");
-            calls.clear();
-            supportsImages.set(false);
-            var textOnly =
-                    new VisualReview(
-                            new ModelProvider(
-                                    URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
                                     ModelProvider.LOCAL_MODEL,
                                     42));
-            var unavailable = textOnly.inspect(prompt, null, start);
+            var base = StructureBlueprint.parse(StructureBlueprint.LANTERN_GATE);
+            var good = vision.inspect("a frame with red top", null, base);
+            require(good.status() == VisualReview.Status.IMPROVED, "new detail accepted");
             require(
-                    unavailable.status() == VisualReview.Status.UNAVAILABLE
-                            && unavailable.result() == start
-                            && calls.isEmpty(),
-                    "text-only fallback keeps draft");
+                    good.result().blockIds().entrySet().containsAll(base.blockIds().entrySet()),
+                    "exact locked material/coordinates retained");
+            var assessments =
+                    calls.stream()
+                            .filter(
+                                    r ->
+                                            r.getAsJsonArray("messages")
+                                                    .get(0)
+                                                    .getAsJsonObject()
+                                                    .get("content")
+                                                    .getAsString()
+                                                    .equals(DetailReview.ASSESS))
+                            .toList();
+            require(assessments.size() == 4, "each version assessed independently");
+            var msg = assessments.get(0).getAsJsonArray("messages").get(1).getAsJsonObject();
+            var msg2 = assessments.get(2).getAsJsonArray("messages").get(1).getAsJsonObject();
+            require(
+                    msg.get("content").equals(msg2.get("content"))
+                            && !msg.get("images").equals(msg2.get("images")),
+                    "same rubric and distinct rendered pixels");
+            var sheet =
+                    ImageIO.read(
+                            new ByteArrayInputStream(
+                                    Base64.getDecoder()
+                                            .decode(
+                                                    msg.getAsJsonArray("images")
+                                                            .get(0)
+                                                            .getAsString())));
+            require(sheet.getWidth() == 2 * VoxelViews.TILE, "four-view sheet delivered");
+            lost.set(true);
+            require(
+                    vision.inspect("add a top", base, good.result()).result() == base,
+                    "one lost detail vetoes an edit even with gains");
+            lost.set(false);
+            same.set(true);
+            require(
+                    vision.inspect("add a top", base, good.result()).result() == base,
+                    "tie retains parent");
+            allClear.set(true);
+            require(
+                    vision.inspect("Add a top. Keep all existing blocks.", base, good.result())
+                                    .result()
+                            == base,
+                    "existing details do not satisfy a request for an addition");
+            newGeometryClear.set(true);
+            var additive =
+                    vision.inspect("Add a top. Keep all existing blocks.", base, good.result());
+            require(
+                    additive.status() == VisualReview.Status.IMPROVED
+                            && additive.result().blockIds().equals(good.result().blockIds()),
+                    "select a verified new part even when the original looked complete");
+            newGeometryClear.set(false);
+            allClear.set(false);
+            same.set(false);
+            bad.set(true);
+            require(
+                    vision.inspect("add a top", null, base).result() == base,
+                    "failed patch keeps initial build");
+            var forged =
+                    new StructureBlueprint("fixture", "{}", Map.of(new BlockPos(0, 0, 0), "stone"));
+            require(
+                    vision.inspect("add a top", base, forged).result() == base,
+                    "damage to locked voxels vetoes an edit");
+            disabled.set(true);
+            require(
+                    vision.inspect("add a top", base, good.result()).result() == base,
+                    "unavailable reviewer keeps saved version");
         } finally {
             server.stop(0);
         }
+        var opening = BuildScene.from(StructureBlueprint.parse(StructureBlueprint.LANTERN_GATE));
+        var empty = opening.protectedOpenings(java.util.Set.of(), opening.blueprint().blockIds());
+        require(
+                empty.contains(new BlockPos(2, 0, 0)) && !empty.contains(new BlockPos(2, 4, 0)),
+                "protect an existing cut while allowing occupied decorative features");
+        var rim = new java.util.HashSet<BlockPos>();
+        for (int x = 0; x < 5; x++)
+            for (int y = 0; y < 5; y++)
+                if (x == 0 || x == 4 || y == 0 || y == 4) rim.add(new BlockPos(x, y, 0));
+        var filled = new java.util.HashSet<>(rim);
+        for (int x = 1; x < 4; x++) for (int y = 1; y < 4; y++) filled.add(new BlockPos(x, y, 1));
+        require(
+                !ProjectedOpenings.firstLoss(rim, rim, filled).isEmpty(),
+                "overlaid voxels must not seal a protected through-hole");
+        require(
+                ProjectedOpenings.firstLoss(rim, rim, rim).isEmpty(),
+                "unchanged apertures survive");
+        var mesh =
+                JsonParser.parseString(
+                                """
+                                {"name":"Fixture","forms":[{"label":"surface","kind":"triangle","material":"lime_concrete","mirror":true,"points":[0,0,0,1,6,9,7,1,2]},{"label":"line","kind":"tube","material":"red_concrete","mirror":false,"points":[0,0,0,-6,9,0,2,0]}]}
+                                """)
+                        .getAsJsonObject();
+        var built = Sculpture.build(mesh, BuildSize.hints("13x11x17 a fixture"));
+        require(
+                StructureBlueprint.parse(built.json()).blockIds().equals(built.blockIds()),
+                "surface/stroke survive save and reload");
+        require(
+                BuildSize.measured(built.blockIds().keySet()).equals(new BuildSize(13, 11, 17)),
+                "explicit dimensions preserved");
+    }
+
+    private static void send(com.sun.net.httpserver.HttpExchange h, Object v)
+            throws java.io.IOException {
+        var bytes = JSON.toJson(v).getBytes(StandardCharsets.UTF_8);
+        h.sendResponseHeaders(200, bytes.length);
+        h.getResponseBody().write(bytes);
     }
 
     private static void checkVisibleFaces() {

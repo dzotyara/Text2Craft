@@ -51,15 +51,17 @@ final class VoxelViews {
     }
 
     static BufferedImage isometric(StructureBlueprint version, int turn) {
+        return isometric(version.blockIds(), turn);
+    }
+
+    private static BufferedImage isometric(Map<BlockPos, String> blocks, int turn) {
         var colors = new HashMap<BlockPos, Integer>();
-        version.blockIds()
-                .forEach(
-                        (original, id) -> {
-                            BlockPos p = original;
-                            for (int i = 0; i < turn; i++)
-                                p = new BlockPos(-p.getZ(), p.getY(), p.getX());
-                            colors.put(p, PALETTE.computeIfAbsent(id, VoxelViews::textureColor));
-                        });
+        blocks.forEach(
+                (original, id) -> {
+                    BlockPos p = original;
+                    for (int i = 0; i < turn; i++) p = new BlockPos(-p.getZ(), p.getY(), p.getX());
+                    colors.put(p, PALETTE.computeIfAbsent(id, VoxelViews::textureColor));
+                });
         double xMin = Double.POSITIVE_INFINITY, xMax = -xMin, yMin = xMin, yMax = -yMin;
         for (var p : colors.keySet()) {
             double x = screenX(p.getX(), p.getZ()), y = screenY(p.getX(), p.getY(), p.getZ());
@@ -130,6 +132,10 @@ final class VoxelViews {
     }
 
     static BufferedImage sheet(StructureBlueprint build) {
+        return sheet(build.blockIds());
+    }
+
+    static BufferedImage sheet(Map<BlockPos, String> build) {
         var sheet = new BufferedImage(2 * TILE, 2 * (TILE + 23), BufferedImage.TYPE_INT_RGB);
         var g = sheet.createGraphics();
         try {
@@ -152,8 +158,8 @@ final class VoxelViews {
         return sheet;
     }
 
-    private static void projection(Graphics2D g, StructureBlueprint build, int view, int x, int y) {
-        var blocks = build.blockIds();
+    private static void projection(
+            Graphics2D g, Map<BlockPos, String> blocks, int view, int x, int y) {
         var xs = blocks.keySet().stream().mapToInt(BlockPos::getX).summaryStatistics();
         var ys = blocks.keySet().stream().mapToInt(BlockPos::getY).summaryStatistics();
         var zs = blocks.keySet().stream().mapToInt(BlockPos::getZ).summaryStatistics();
