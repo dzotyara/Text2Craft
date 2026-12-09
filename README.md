@@ -84,6 +84,12 @@ For a separately installed Ollama, start the application or run `ollama serve`, 
 4. Choose **Preview & Place**, aim, and left-click. **R** rotates the preview, and **Esc** returns to the editor. **Undo Placement** removes the last eligible placement. A revision changes the draft; place the revision when ready.
 5. **Save to Library** makes this version available in other worlds. **Studio Tools** contains the hammer and model settings. **Try Lantern Gate** opens the included offline example in an empty session.
 
+### How visual review works
+
+After generating a draft, Studio renders the occupied blocks from the front, right, top and rear three-quarter view. The local vision model receives the four views and your original request. If it identifies missing or misplaced details, it proposes a new build and compares both render sheets. The editor keeps the proposal only when the model chooses it. For edits, the reviewer also sees the version you started from. The F8 status shows inspection, repair and comparison while they run. Choose **Four Views** next to the preview to inspect the same render sheet at full size. It is also available under **Versions** on smaller screens.
+
+Studio uses the selected model when it supports images, or the installed default Qwen3.5 vision model when available. If inspection or repair fails, the draft remains available in the session with a status message. Rendering uses local Minecraft block colors. These views represent the blueprint's geometry, so they omit in-world lighting, transparency effects and block-state models.
+
 ## Use your creations in an ordinary world
 
 Open an existing single-player save, press **F8**, and select a saved blueprint from **Structure Library**. Position the silhouette and place it as you would in the Studio.
@@ -156,9 +162,22 @@ The first suite has 15 prompts including the literal `Dragon`, Russian descripti
 
 Run `./gradlew sampleShapes -PsampleSuite=new` to generate an observatory, tram, fireplace and desk lamp. Run `./gradlew sampleShapes -PsampleSuite=random` for the separate 24-prompt sample. Its three visible requirements per object are in `src/test/resources/quality/random-rubric.tsv`. The fixed sample is a seeded draw of 24 out of 30 distinct requests (seed 84273). To draw again, run `python3 tools/draw_prompts.py build/qa-draw --seed 123 --count 20`, then `./gradlew sampleShapes -PsampleSuite=random -PsampleCases=build/qa-draw/prompts.tsv -PsampleDir=build/qa-draw/samples`. The rubric is for the reviewer and stays outside the model input. Each accepted sample includes its scene and the exact occupied coordinates and materials. With Pillow installed, `python3 tools/render_shapes.py RUN_DIRECTORY src/test/resources/quality/random.tsv gallery.png` renders the whole sample for inspection.
 
-On an Apple M5 Pro with Qwen3.5 9B Q4_K_M, Studio seed 42 passed the four geometry checks for airplane, chair, lighthouse and canopy. All four failed at least one check at seed 73. On the fixed random draw, all 24 requests produced a blueprint after schema-based recovery. Visual review found all three requested features in 1 of 24 designs and 23 of 72 individual features. A further six prompts held out during this change produced five blueprints, zero complete matches and six of 18 individual features. The four additional subjects produced four blueprints and zero complete visual matches. Openings, thin protrusions and compound silhouettes are the main limitations of this version. Scores describe these exact prompts and seeds.
+In version 0.2.0 on an Apple M5 Pro with Qwen3.5 9B Q4_K_M, Studio seed 42 passed the four geometry checks for airplane, chair, lighthouse and canopy. All four failed at least one check at seed 73. On the fixed random draw, all 24 requests produced a blueprint after schema-based recovery. Visual review found all three requested features in 1 of 24 designs and 23 of 72 individual features. A further six prompts held out during this change produced five blueprints, zero complete matches and six of 18 individual features. The four additional subjects produced four blueprints and zero complete visual matches. Openings, thin protrusions and compound silhouettes are the main limitations of this version. Scores describe these exact prompts and seeds.
 
 Run `python3 -m unittest discover -s tools` to verify the scorer against a solid pillar and open or obstructed arches. This check can run without Ollama.
+
+### Run paired visual QA
+
+Run `./gradlew sampleVisualPairs` with local Ollama to generate and review each of the 24 prompts. Each case saves both blueprints, two four-view PNGs, the visual critique and the selection. To replay an existing run, pass `-PinitialDir=/absolute/path/to/initial-blueprints` with one `<case-id>.json` per prompt. For a fresh draw, run:
+
+```sh
+python3 tools/draw_prompts.py build/visual-draw --pool src/test/resources/quality/visual-pool.tsv --seed 9217 --count 6
+./gradlew sampleVisualPairs -PsampleCases=build/visual-draw/prompts.tsv -PsampleDir=build/reports/fresh-visual-pairs
+```
+
+The feature rubric is for scoring after generation. Neither generation nor visual review receives it. Compare each pair against the same three requirements, independently of the model's verdict.
+
+In the 0.3.0 paired run with Qwen3.5 9B Q4_K_M at seed 42, the fixed 24 cases went from 23/72 to 28/72 visible requirements. On the six new prompts, the result went from 7/18 to 6/18. The two versions were scored from the four views with the before/after order concealed. Across the 30 pairs, five gained requirements, two lost requirements, and 23 kept the same count. The duck was the only final build to show all three requirements. The model chose a new blueprint in 15 cases. In one case the final treehouse proposal failed the occupied-block limit, so Studio kept the original. These results measure this specific local model and sample.
 
 ### Check dimensions and materials across 30 prompts
 

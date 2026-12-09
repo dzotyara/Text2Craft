@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** Client-thread state shared by the Studio screens and HUD. */
 final class StudioSession {
@@ -36,7 +37,9 @@ final class StudioSession {
     private StructureBlueprint draft;
     private SaveState saveState = SaveState.UNSAVED;
     private final Set<String> pendingLibrarySaves = new HashSet<>();
-    private record Generation(Thread worker, long started) {}
+
+    private record Generation(Thread worker, long started, AtomicReference<String> phase) {}
+
     private final Map<Integer, Generation> generations = new HashMap<>();
     private ClientWorld world;
 
@@ -47,7 +50,8 @@ final class StudioSession {
 
     String buildStatus() {
         if (!storageError.isEmpty()) return storageError;
-        return generating() ? "Generating… " + elapsedSeconds() + "s" : status;
+        var request = generations.get(history.active());
+        return request == null ? status : request.phase().get() + " " + elapsedSeconds() + "s";
     }
 
     void rememberPrompt() {
@@ -220,12 +224,13 @@ final class StudioSession {
         rememberPrompt();
         status = "Generating…";
         BuildPreview.revoke();
+        var phase = new AtomicReference<>("Generating…");
         Executor worker = task -> generations.put(project,
-                new Generation(Thread.startVirtualThread(task), System.nanoTime()));
+                new Generation(Thread.startVirtualThread(task), System.nanoTime(), phase));
         StructureBlueprint previous = draft;
-        var request = run(() -> previous == null ? provider.generate(input) : provider.revise(previous, input), worker);
+        var request = run(() -> provider.reviewed(input, previous, phase::set), worker);
         Generation owner = generations.get(project);
-        request.whenComplete((blueprint, error) -> client.execute(() -> {
+        request.whenComplete((result, error) -> client.execute(() -> {
             if (!generations.remove(project, owner)) return;
             if (requestedWorld != client.world) {
                 changeWorld(client.world);
@@ -238,6 +243,7 @@ final class StudioSession {
                 message(client, "Session " + (project + 1) + " · " + details);
                 return;
             }
+            var blueprint = result.result();
             if (visible) history.setPrompt(prompt);
             var updated = history.appendTo(project, parent, input, blueprint);
             persist();
@@ -246,7 +252,7 @@ final class StudioSession {
                 draft = blueprint;
                 prompt = updated.prompt();
                 refreshSaveState();
-                status = "Ready · " + seconds + "s";
+                status = result.status().display + " · " + seconds + "s";
             }
             if (!visible || !(client.currentScreen instanceof StudioScreen)) {
                 message(client, "Session " + (project + 1) + " · v" + updated.versions().size() + " ready.");

@@ -138,12 +138,34 @@ record ModelProvider(URI endpoint, String model, Integer seed, Consumer<String> 
     }
 
     StructureBlueprint generate(String input) throws IOException, InterruptedException {
-        return design(input, null);
+        return reviewed(input, null).result();
     }
 
     StructureBlueprint revise(StructureBlueprint previous, String instruction)
             throws IOException, InterruptedException {
-        return design(instruction, java.util.Objects.requireNonNull(previous));
+        return reviewed(instruction, java.util.Objects.requireNonNull(previous)).result();
+    }
+
+    VisualReview.Result reviewed(String input, StructureBlueprint previous)
+            throws IOException, InterruptedException {
+        return reviewed(input, previous, unused -> {});
+    }
+
+    VisualReview.Result reviewed(String input, StructureBlueprint previous, Consumer<String> stage)
+            throws IOException, InterruptedException {
+        var draft = design(input, previous);
+        return new VisualReview(this).inspect(input, previous, draft, stage);
+    }
+
+    boolean hasVision() throws IOException, InterruptedException {
+        var request =
+                post("/api/show", Map.of("model", model)).timeout(Duration.ofSeconds(15)).build();
+        var caps =
+                JsonParser.parseString(send(request))
+                        .getAsJsonObject()
+                        .getAsJsonArray("capabilities");
+        return caps != null
+                && caps.asList().stream().anyMatch(e -> "vision".equals(e.getAsString()));
     }
 
     private StructureBlueprint design(String input, StructureBlueprint previous)
@@ -182,7 +204,7 @@ record ModelProvider(URI endpoint, String model, Integer seed, Consumer<String> 
         StructureBlueprint fallback = null;
         int priorProblems = Integer.MAX_VALUE;
         for (int attempt = 0; ; attempt++) {
-            String response = chat(prompt, instructions, schema, 2600, true);
+            String response = chat(prompt, instructions, schema, 2600);
             try {
                 var value = JsonParser.parseString(response).getAsJsonObject();
                 var candidate =
@@ -205,8 +227,7 @@ record ModelProvider(URI endpoint, String model, Integer seed, Consumer<String> 
                                                         original + "\nNamed parts:\n" + names,
                                                         BuildScene.ORIENT,
                                                         null,
-                                                        900,
-                                                        true))
+                                                        900))
                                         .getAsJsonObject();
                         var oriented =
                                 BuildScene.attached(
@@ -256,8 +277,7 @@ record ModelProvider(URI endpoint, String model, Integer seed, Consumer<String> 
                                         original,
                                         BuildScene.ATTACH,
                                         BuildScene.attachmentSchema(),
-                                        2200,
-                                        true);
+                                        2200);
                         try {
                             var recovered =
                                     BuildScene.attached(
@@ -285,8 +305,13 @@ record ModelProvider(URI endpoint, String model, Integer seed, Consumer<String> 
         }
     }
 
-    private String chat(
-            String input, String instructions, JsonObject schema, int tokens, boolean structured)
+    private String chat(String input, String instructions, JsonObject schema, int tokens)
+            throws IOException, InterruptedException {
+        return visualChat(input, instructions, schema, tokens, List.of());
+    }
+
+    String visualChat(
+            String input, String instructions, JsonObject schema, int tokens, List<String> images)
             throws IOException, InterruptedException {
         var options =
                 new java.util.HashMap<String, Object>(
@@ -302,10 +327,9 @@ record ModelProvider(URI endpoint, String model, Integer seed, Consumer<String> 
                                 "num_predict",
                                 tokens));
         if (seed != null) options.put("seed", seed);
-        var messages =
-                List.of(
-                        Map.of("role", "system", "content", instructions),
-                        Map.of("role", "user", "content", input));
+        var user = new java.util.HashMap<String, Object>(Map.of("role", "user", "content", input));
+        if (!images.isEmpty()) user.put("images", images);
+        var messages = List.of(Map.of("role", "system", "content", instructions), user);
         var payload =
                 new java.util.HashMap<String, Object>(
                         Map.of(
@@ -319,7 +343,7 @@ record ModelProvider(URI endpoint, String model, Integer seed, Consumer<String> 
                                 false,
                                 "options",
                                 options));
-        if (structured) payload.put("format", schema == null ? "json" : schema);
+        payload.put("format", schema == null ? "json" : schema);
         var request = post("/api/chat", payload).timeout(Duration.ofMinutes(5)).build();
         String response = send(request);
         try {

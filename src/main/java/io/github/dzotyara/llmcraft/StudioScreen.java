@@ -40,6 +40,7 @@ final class StudioScreen extends Screen {
     private final StudioThumbnail thumbnail = new StudioThumbnail();
     private int thumbnailWidth;
     private ButtonWidget rotateView;
+    private ButtonWidget reviewViews;
     private int sidebarWidth;
     private int sidebarLeft;
     private final ArrayList<ButtonWidget> shortcuts = new ArrayList<>();
@@ -151,8 +152,11 @@ final class StudioScreen extends Screen {
         displayedHistory = -1;
         shortcuts.clear();
         if (sidebarWidth > 0) sidebar();
-        if (thumbnailWidth > 0) rotateView = button("Rotate View",left + panelWidth + 18,
-                top + panelBottom - rowStep - 8,thumbnailWidth,thumbnail::rotate);
+        if (thumbnailWidth > 0) {
+            int x = left + panelWidth + 18;
+            rotateView = button("Rotate View", x, top + panelBottom - rowStep * 2 - 8, thumbnailWidth, thumbnail::rotate);
+            reviewViews = button("Four Views", x, top + panelBottom - rowStep - 8, thumbnailWidth, this::openViews);
+        }
         displayedVersion = -1;
         refreshBuildActions();
     }
@@ -211,7 +215,8 @@ final class StudioScreen extends Screen {
         }
         previewAction.active = hasDraft && !session.generating();
         versionsAction.active = hasDraft;
-        if(rotateView!=null)rotateView.active=hasDraft;
+        if (rotateView != null) rotateView.active = hasDraft;
+        if (reviewViews != null) reviewViews.active = hasDraft;
         saveAction.setMessage(Text.literal(session.saveLabel()));
         saveAction.active = session.canSave();
     }
@@ -285,7 +290,13 @@ final class StudioScreen extends Screen {
             });
         }
         pageButtons(page, last);
-        fullButton("Back to Editor", 173, () -> change(Panel.BUILD));
+        splitButton("Four Views", 173, false, this::openViews).active = session.draft() != null;
+        splitButton("Back to Editor", 173, true, () -> change(Panel.BUILD));
+    }
+
+    private void openViews() {
+        var version = session.draft();
+        if (version != null) client.setScreen(new ReviewViewsScreen(this, version));
     }
 
     private void openModelSetup() {
@@ -434,7 +445,7 @@ final class StudioScreen extends Screen {
         if(thumbnailWidth>0){
             int x=left+panelWidth+18;
             context.drawCenteredTextWithShadow(textRenderer,"Build Preview",x+thumbnailWidth/2,top+6,0xA8FFE0);
-            int available=panelBottom-rowStep-44;
+            int available=panelBottom-2*rowStep-44;
             int side=Math.min(available,thumbnailWidth);
             thumbnail.draw(context,session.draft(),x+(thumbnailWidth-side)/2,top+24+(available-side)/2,side);
         }

@@ -124,6 +124,26 @@ final class BuildScene {
                         range));
     }
 
+    static JsonObject rebuildSchema() {
+        return GSON.toJsonTree(
+                        object(fields("name", word(48), "parts", array(partSchema(), 1, 14))))
+                .getAsJsonObject();
+    }
+
+    static BuildScene rebuild(JsonObject value, BuildSize.Hints hints) {
+        var parts = parts(value);
+        var solids = parts.stream().filter(part -> !part.shape().equals("cut")).toList();
+        if (solids.isEmpty()) throw bad("A repair needs solid geometry");
+        int[] axes = {extent(solids, Part::x), extent(solids, Part::y), extent(solids, Part::z)};
+        var bounds =
+                hints.resolve(
+                        new BuildSize(
+                                Math.min(24, axes[0]),
+                                Math.min(24, axes[1]),
+                                Math.min(24, axes[2])));
+        return fit(text(value, "name"), parts, bounds);
+    }
+
     static JsonObject attachmentSchema() {
         var length = numbers(1, 24);
         var part =

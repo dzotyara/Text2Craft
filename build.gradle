@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'io.github.dzotyara'
-version = '0.2.0'
+version = '0.3.0'
 
 dependencies {
     minecraft 'com.mojang:minecraft:1.21.1'
@@ -67,4 +67,16 @@ tasks.register('sampleShapes', JavaExec) {
     if (providers.gradleProperty('sampleCases').isPresent()) {
         args file(providers.gradleProperty('sampleCases').get()).absolutePath
     }
+}
+
+tasks.register('sampleVisualPairs', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'io.github.dzotyara.llmcraft.VisualSamples'
+    args "http://127.0.0.1:" + providers.gradleProperty('benchPort').getOrElse('11434'),
+            providers.gradleProperty('benchModel').getOrElse('qwen3.5:9b-q4_K_M'),
+            providers.gradleProperty('sampleSeed').getOrElse('42'),
+            file(providers.gradleProperty('sampleCases').getOrElse('src/test/resources/quality/random.tsv')),
+            providers.gradleProperty('initialDir').map { file(it).absolutePath }.getOrElse('-'),
+            file(providers.gradleProperty('sampleDir').getOrElse('build/reports/visual-pairs'))
 }

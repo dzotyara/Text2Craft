@@ -7,6 +7,7 @@ public final class BlueprintCheck {
         StructureBlueprintCheck.run();
         StudioHistoryCheck.run();
         ModelProviderCheck.run();
+        VisualReviewCheck.run();
         OllamaRuntimeCheck.run();
         for (Blueprint preset : Blueprint.PRESETS.values()) {
             expect(preset.equals(Blueprint.parse(preset.json())), "Preset round trip: " + preset.name());
