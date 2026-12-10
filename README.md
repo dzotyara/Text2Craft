@@ -90,7 +90,7 @@ Studio renders each build from the front, right, top and rear three-quarter angl
 
 ### Optional 3D generator for Apple Silicon
 
-With the visual generator installed, Studio draws a reference with FLUX.2-klein-4B, reconstructs its three-dimensional density and color with TripoSR, and selects Minecraft blocks from the available palette. It chooses the resolution from shape complexity within the 24-block side and 4,096-block limits. Explicit dimensions still take priority. The same models process every subject. The smaller text-based geometry generator remains available on other installations.
+With the visual generator installed, Studio uses the selected local language model to describe the requested proportions and negative spaces in English. For short object names, it first asks for the conventional English name to reduce transliteration errors. FLUX.2-klein-4B draws this reference in profile, and TripoSR reconstructs a density and color field. Where a projection of the field aligns with the image, Studio samples the visible outline and colors from the reference and the depth from the field. Long parallel strokes that would merge at block resolution are sampled at separated positions. When projection alignment is weak, it uses the original volumetric reconstruction. Resolution follows shape complexity within the 24-block side and 4,096-block limits. Explicit dimensions still take priority. The same models process every subject. The smaller text-based geometry generator remains available on other installations.
 
 From the repository, with Python and `uv` installed, run the following command using the game directory of your Fabric profile. The installer uses a Python 3.12 environment scoped to the profile, reuses cached FLUX weights, verifies both TripoSR files and supports `--offline --weights DIRECTORY` for pre-downloaded files. Rendering and review run locally.
 
@@ -203,6 +203,14 @@ In one Windows run with Ollama 0.40.16, Qwen2.5-Coder 7B, and an RTX 3080 (10 GB
 
 On an Apple M5 Pro with Ollama 0.40.16 and Qwen2.5-Coder 1.5B, a run of the same 30 prompts produced 28 valid blueprints and 2 full matches in free text mode. With exact dimensions, 27 passed validation with the requested bounds and 14 matched all prompt checks. Six accepted designs still had a blocked passage. Inspect the preview before placing a generated structure.
 
+
+### 0.4.1 silhouette and fine-detail QA
+
+The same detailed requests that failed in 0.4.0 now produce separated vertical strings in the harp frame and an orange bill spanning nine X columns in the toucan's front projection (previously four). In this toucan pose the two feet are hard to distinguish from the branch.
+
+A separate sample of six new prompts was drawn from `src/test/resources/quality/fine-detail-pool.tsv` with seed 65219. At generation seed 42, shuffled four-view comparisons of the final builds scored 12/18 visible requested features in 0.4.0 and 14/18 in 0.4.1. Complete three-feature matches rose from 2/6 to 3/6. The balcony and aqueduct gained separated supports; the flamingo's pink body and raised leg became harder to see. The sieve still lacked a readable mesh. Run `python3 tools/draw_prompts.py <directory> --pool src/test/resources/quality/fine-detail-pool.tsv --seed 65219 --count 6` to reproduce the draw.
+
+The one-word Russian inputs `Арфа` and `Тукан` also produced separated strings and a long bill through the full Studio generation handler. A separate three-name draw from `fine-name-pool.tsv` (seed 74063) scored 0/9 → 6/9 recognizable features, with 0/3 → 1/3 complete matches. The key showed all three features. The unicycle had two wheels, and the stethoscope lacked a clearly identifiable pair of eartips.
 
 ### 0.4.0 visual QA
 

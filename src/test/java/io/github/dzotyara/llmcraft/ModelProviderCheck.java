@@ -15,6 +15,12 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 final class ModelProviderCheck {
     static void run() throws Exception {
+        if (!ModelProvider.shortObjectName("  Кресло-коляска  ")
+                || !ModelProvider.shortObjectName("small blue bicycle")
+                || ModelProvider.shortObjectName("gold frame with open spaces")
+                || ModelProvider.shortObjectName("a".repeat(61))) {
+            throw new AssertionError("Only short names should receive a separate translation.");
+        }
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var instructions = new CopyOnWriteArrayList<String>();
         String stone =

@@ -140,6 +140,47 @@ record ModelProvider(URI endpoint, String model, Integer seed, Consumer<String> 
         throw new IOException("Model download ended early.");
     }
 
+    private static final String REFERENCE_BRIEF = """
+            Write one concise English visual description for rendering the user's object. Translate
+            the request faithfully. Start with the unambiguous English object name. Describe its
+            distinguishing visible silhouette, attachment points, orientation, negative spaces and
+            colors. For an emphasized long or large feature, specify a plausible length relative to an
+            immediately adjacent part so it reads in profile. For repeated thin features specify their
+            orientation, distinct endpoints and wide regular spaces between a few clearly visible
+            members; honor exact counts. Pick the most informative single broadside view. Keep it one
+            object. No commentary, coordinates, labels, surroundings or invented embellishments.
+            Maximum 85 words.
+            """.replace('\n', ' ').strip();
+
+    private static final String ENGLISH_NAME = """
+            You are a multilingual dictionary. Return only the standard English common name for the
+            object in the input, using the most common concrete meaning. Translate the meaning, never
+            transliterate the spelling. Retain all modifiers. If the input is English, copy it. Use a
+            single short English noun phrase, without definitions or punctuation.
+            """.replace('\n', ' ').strip();
+
+    static boolean shortObjectName(String input) {
+        String name = input.strip();
+        return name.length() <= 60 && name.split("(?U)\\s+").length <= 3;
+    }
+
+    private String referenceBrief(String input) throws InterruptedException {
+        String subject = input;
+        boolean shortName = shortObjectName(input);
+        try {
+            if (shortName) {
+                String translated = complete(input, ENGLISH_NAME, null, 32, List.of(), false).strip();
+                if (!translated.isBlank() && translated.length() <= 160) subject = translated;
+            }
+            String description = complete(subject, REFERENCE_BRIEF, null, 170, List.of(), false).strip();
+            if (!description.isEmpty() && description.length() <= 1200)
+                return shortName ? subject + ". " + description : description;
+        } catch (IOException ignored) {
+            // Keep the most specific usable input if a language-model step is unavailable.
+        }
+        return subject;
+    }
+
     StructureBlueprint generate(String input) throws IOException, InterruptedException {
         return reviewed(input, null).result();
     }
@@ -172,7 +213,8 @@ record ModelProvider(URI endpoint, String model, Integer seed, Consumer<String> 
             if (generator != null) {
                 stage.accept("Reconstructing a local 3D reference…");
                 try {
-                    draft = generator.generate(input, seed == null ? DEFAULT_SEED : seed, hints);
+                    draft = generator.generate(
+                            input, referenceBrief(input), seed == null ? DEFAULT_SEED : seed, hints);
                     reconstructed = true;
                 } catch (IOException | RuntimeException unavailable) {
                     stage.accept("Reference unavailable · sculpting from text…");

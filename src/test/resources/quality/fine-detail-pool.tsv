@@ -1,0 +1,13 @@
+id	prompt	required visible features
+rake	A garden rake with a long wooden handle and a row of eight spaced metal tines.	long handle; transverse metal head; at least five separated tines
+flamingo	Розовый фламинго с изогнутой шеей и одной поднятой ногой.	розовое туловище; изогнутая шея; одна нога поднята
+ladder	A red stepladder with two sloping sides and four open spaces between the rungs.	two sloping sides; red frame; at least four open rung spaces
+saturn	Планета Сатурн с песочным шаром и широким наклонным кольцом с просветом вокруг шара.	песочный шар; наклонное кольцо; зазор между кольцом и шаром
+sieve	A round kitchen sieve with a mesh bowl and a long straight handle.	round concave bowl; perforated mesh; long straight handle
+cello	Виолончель с приталенным деревянным корпусом, длинным грифом и отдельным смычком рядом.	приталенный корпус; длинный гриф; отдельный смычок
+peacock	A blue peacock with a fan-shaped green tail and a crest on its head.	blue body; fan-shaped green tail; visible crest
+clothespin	Деревянная прищепка с двумя длинными губками и металлической пружиной посередине.	две губки; деревянный корпус; металл по центру
+balcony	A stone balcony with a projecting floor and a waist-high railing of spaced white balusters.	projecting floor; waist-high railing; separated white balusters
+lobster	Красный омар с парой больших клешней и длинными выступающими усами.	красный корпус; две клешни; длинные усы
+desk-fan	A green desk fan on a short stand with three broad blades inside a round guard.	short stand; three distinct blades; round guard
+aqueduct	Каменный акведук с длинным ровным верхом и тремя открытыми арками в ряд.	длинный ровный верх; каменные стойки; три открытые арки

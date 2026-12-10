@@ -63,7 +63,15 @@ def load_model():
 
 
 def render(model, subject, seed=42):
-    prompt = f"A museum-quality 3D sculpture: {subject}. A realistic, unmistakable depiction, anatomically and structurally coherent, rounded forms with detailed visible features. Entire subject shown side-on from a slightly elevated three-quarter angle. Show the full silhouette and all major appendages spread apart in a dramatic open pose. Rich solid material colors. Isolated against plain white without a plinth, background objects, or lettering."
+    prompt = (
+        f"{subject} "
+        "A studio product photograph of one recognizable, physical, solid-colored miniature. "
+        "Straight-on orthographic broadside view showing its defining outline at full length, "
+        "without foreshortening. Preserve relative lengths and the shape of the empty spaces. "
+        "Simplify fine repeated elements into a few separated, visibly thick members with "
+        "clean white gaps. Show the real object from edge to edge, centered on seamless pure "
+        "white, evenly lit, no shadows, extra objects, text or stand."
+    )
     image = model.generate_image(
         seed=seed,
         prompt=prompt,
@@ -76,7 +84,7 @@ def render(model, subject, seed=42):
     return image.image.convert("RGB")
 
 
-def isolate(image):
+def foreground(image):
     rgb = np.asarray(image.convert("RGB"), dtype=np.float32)
     corners = [rgb[:12, :12], rgb[:12, -12:], rgb[-12:, :12], rgb[-12:, -12:]]
     bg = np.median(np.concatenate([c.reshape(-1, 3) for c in corners]), axis=0)
@@ -91,8 +99,12 @@ def isolate(image):
         raise ValueError("No substantial foreground")
     pos = np.argwhere(mask)
     (y, x), (yy, xx) = pos.min(axis=0), pos.max(axis=0) + 1
-    field = np.where(mask[:, :, None], rgb, 128).astype(np.uint8)
-    crop = Image.fromarray(field[y:yy, x:xx])
+    return rgb[y:yy, x:xx], mask[y:yy, x:xx]
+
+
+def isolate(image):
+    rgb, mask = foreground(image)
+    crop = Image.fromarray(np.where(mask[:, :, None], rgb, 128).astype(np.uint8))
     crop.thumbnail((435, 435), Image.Resampling.LANCZOS)
     canvas = Image.new("RGB", (512, 512), (128, 128, 128))
     canvas.paste(crop, ((512 - crop.width) // 2, (512 - crop.height) // 2))
@@ -187,21 +199,215 @@ def component(material, points, size):
     )
 
 
-def blueprint(density, colors, name):
+def pack(dims, kept, materials, name):
+    palette = list(PALETTE)
+    parts = []
+    for index in np.unique(materials):
+        group = np.zeros(dims, dtype=bool)
+        group.flat[kept[materials == index]] = True
+        labels, count = ndimage.label(group, structure=np.ones((3, 3, 3)))
+        sizes = np.bincount(labels.ravel())
+        small = []
+        for n in range(1, count + 1):
+            pts = np.argwhere(labels == n)
+            if sizes[n] < 6:
+                small.append(pts)
+            else:
+                parts.append(component(palette[index], pts, dims))
+        if small:
+            parts.append(component(palette[index], np.concatenate(small), dims))
+    result = {"version": 2, "name": name, "parts": parts}
+    encoded = json.dumps(result, separators=(",", ":"), ensure_ascii=False)
+    if len(encoded.encode()) < 15800 and len(parts) <= 128:
+        return encoded
+    return None
+
+
+def resize_plane(plane, width, height):
+    return np.asarray(
+        Image.fromarray(plane.astype(np.float32)).resize(
+            (int(width), int(height)), Image.Resampling.BOX
+        )
+    )
+
+
+def orient_field(solid, colors, mask):
+    """Align the best horizontal field projection to the reference, allowing either facing."""
+    bounds = ndimage.find_objects(solid.astype(np.uint8))[0]
+    solid, colors = solid[bounds], colors[bounds]
+    target = resize_plane(mask, 64, 64) > 0.3
+    target_outer = ndimage.binary_fill_holes(target)
+    best, alignment = 0.0, None
+    for axis in (0, 2):
+        volume = solid if axis == 0 else solid.transpose(2, 1, 0)
+        rgb = colors if axis == 0 else colors.transpose(2, 1, 0, 3)
+        profile = volume.any(axis=2).T[::-1]
+        projected = resize_plane(profile, 64, 64) > 0.3
+        # A silhouette alone cannot distinguish the broad face from a narrow edge
+        # after stretching them to the same image dimensions.
+        relative_aspect = (profile.shape[1] / profile.shape[0]) / (
+            mask.shape[1] / mask.shape[0]
+        )
+        aspect_match = min(relative_aspect, 1 / relative_aspect)
+        for flip in (False, True):
+            visible = projected[:, ::-1] if flip else projected
+            overlap = (target & visible).sum() / max(1, (target | visible).sum())
+            outer = ndimage.binary_fill_holes(visible)
+            outer_match = (outer & target_outer).sum() / max(
+                1, (outer | target_outer).sum()
+            )
+            score = (0.4 * overlap + 0.6 * outer_match) * aspect_match**0.35
+            if score > best:
+                best = score
+                alignment = (volume[::-1], rgb[::-1]) if flip else (volume, rgb)
+    return alignment if best >= 0.48 else None
+
+
+def parallel_strokes(mask, columns, rows):
+    """Decimate long parallel sub-cell strokes at their measured locations on the output grid."""
+    height, width = mask.shape
+    cell_w, cell_h = width / columns, height / rows
+    # Runs narrow enough to alias within one output column.
+    broad = ndimage.binary_opening(
+        mask, structure=np.ones((1, max(2, round(cell_w * 0.6))), bool)
+    )
+    fine = mask & ~broad
+    long_runs = ndimage.binary_opening(
+        fine, structure=np.ones((max(3, round(2.5 * cell_h)), 1), bool)
+    )
+    labels, _ = ndimage.label(long_runs, structure=np.ones((3, 3), bool))
+    runs = []
+    for label, (ys, xs) in enumerate(ndimage.find_objects(labels), 1):
+        if xs.stop - xs.start > cell_w:
+            continue
+        x = min(columns - 1, int((xs.start + xs.stop) / (2 * cell_w)))
+        runs.append((ys.stop - ys.start, x, ys, xs, label))
+    if len(runs) < 3:
+        return np.zeros_like(mask), []
+    removed = np.zeros_like(mask)
+    strokes = []
+    for _, x, ys, xs, label in sorted(runs, key=lambda run: -run[0]):
+        region = labels[ys, xs] == label
+        removed[ys, xs] |= region
+        lo = max(0, int(ys.start / cell_h))
+        hi = min(rows, int((ys.stop - 1) / cell_h) + 1)
+        if any(
+            abs(x - col) < 2 and max(start, lo) < min(stop, hi)
+            for col, start, stop, *_ in strokes
+        ):
+            continue
+        strokes.append((x, lo, hi, ys, xs, region))
+    return removed, strokes
+
+
+def reference_cells(mask, rgb, w, h):
+    """Sample opaque material and air independently of the neutral image background."""
+    coverage = resize_plane(mask, w, h)
+    channels = [
+        resize_plane(channel * mask, w, h) for channel in rgb.transpose(2, 0, 1)
+    ]
+    color = np.stack(channels, axis=-1) / np.maximum(coverage[..., None], 1e-6) / 255
+    vertical, lines = parallel_strokes(mask, w, h)
+    horizontal, bars = parallel_strokes(mask.T, h, w)
+    visible = resize_plane(mask & ~(vertical | horizontal.T), w, h) >= 0.33
+    strands = []
+    for transpose, target, shades, pixels, runs in (
+        (False, visible, color, rgb, lines),
+        (True, visible.T, color.transpose(1, 0, 2), rgb.transpose(1, 0, 2), bars),
+    ):
+        for col, lo, hi, ys, xs, region in runs:
+            empty = ~target[lo:hi, col]
+            samples = pixels[ys, xs][region]
+            ink = samples[samples.mean(axis=-1) <= np.median(samples.mean(axis=-1))]
+            shades[lo:hi, col][empty] = ink.mean(axis=0) / 255
+            along = np.flatnonzero(empty) + lo
+            if len(along):
+                across = np.full_like(along, col)
+                x, y = (along, h - 1 - across) if transpose else (across, h - 1 - along)
+                strands.append((x, y))
+            target[lo:hi, col] = True
+    return visible[::-1].T, color[::-1].transpose(1, 0, 2), strands
+
+
+def guided_grid(volume, colors, mask, rgb, longest):
+    # Reference X/Y establishes lengths and openings; depth comes from the fitted 3D field.
+    height, width = mask.shape
+    scale = longest / max(height, width)
+    w, h = np.maximum(1, np.rint([width * scale, height * scale]).astype(int))
+    z_scale = min(w / volume.shape[0], h / volume.shape[1])
+    d = int(np.clip(round(volume.shape[2] * z_scale), 1, 24))
+    dims = np.array([w, h, d])
+    visible, reference_rgb, strands = reference_cells(mask, rgb, w, h)
+    points = np.argwhere(volume)
+    cells = points * dims // volume.shape
+    ix = np.ravel_multi_index(tuple(cells.T), tuple(dims))
+    count = np.bincount(ix, minlength=w * h * d).reshape(tuple(dims))
+    occupied = count >= max(1, 0.12 * np.prod(np.array(volume.shape) / dims))
+    source = occupied.any(axis=2)
+    if not source.any():
+        return None
+    depth = np.arange(d)
+    center = (occupied * depth).sum(axis=2) / np.maximum(1, occupied.sum(axis=2))
+    thickness = occupied.sum(axis=2)
+    neighbors = tuple(ndimage.distance_transform_edt(~source, return_indices=True)[1])
+    center = center[neighbors]
+    local_radius = np.maximum(0, ndimage.distance_transform_edt(visible) - 0.75)
+    radius = np.minimum(local_radius, (thickness[neighbors] - 1) / 2)
+    inferred = np.abs(depth - center.round()[:, :, None]) <= radius[:, :, None]
+    occupied = visible[:, :, None] & np.where(source[:, :, None], occupied, inferred)
+    # A thin line in the reference should remain one voxel across the depth as well.
+    # Interpolate between attachment depths so a continuous filament stays connected.
+    for x, y in strands:
+        z = np.rint(
+            np.linspace(center[x[0], y[0]], center[x[-1], y[-1]], len(x))
+        ).astype(int)
+        occupied[x, y, :] = False
+        occupied[x, y, z] = True
+    indices = np.flatnonzero(occupied)
+    if not 0 < len(indices) <= 4096:
+        return None
+    xyz = np.unravel_index(indices, tuple(dims))
+    observed = reference_rgb[xyz[:2]]
+    field_color = np.stack(
+        [
+            np.bincount(ix, weights=channel, minlength=w * h * d)[indices]
+            for channel in colors[tuple(points.T)].T
+        ],
+        axis=-1,
+    ) / np.maximum(1, count.ravel()[indices, None])
+    # Retain depth shading where the field observed color. Newly restored strokes
+    # only have a color measurement from the reference.
+    blend = np.where(count.ravel()[indices, None] > 0, 0.20, 0.0)
+    return dims, indices, material_indices(observed * (1 - blend) + field_color * blend)
+
+
+def blueprint(density, colors, name, image=None):
     solid = density > 25.0
     labels, count = ndimage.label(solid, structure=np.ones((3, 3, 3)))
     if not count:
         raise ValueError("Empty reconstruction field")
     sizes = np.bincount(labels.ravel())[1:]
     solid = np.r_[False, sizes >= max(4, sizes.max() * 0.001)][labels]
+    if not solid.any():
+        raise ValueError("No substantial reconstruction component")
+    exposed = (solid & ~ndimage.binary_erosion(solid)).sum()
+    complexity = exposed / solid.sum() ** (2 / 3)
+    target = int(np.clip(round(12 + 1.5 * complexity), 14, 24))
+    if image is not None:
+        rgb, mask = foreground(image)
+        alignment = orient_field(solid, colors, mask)
+        if alignment is not None:
+            perimeter = np.count_nonzero(mask & ~ndimage.binary_erosion(mask))
+            detail_target = 24 if perimeter / np.sqrt(mask.sum()) > 7 else target
+            for longest in range(detail_target, 11, -1):
+                grid = guided_grid(*alignment, mask, rgb, longest)
+                if grid is not None:
+                    encoded = pack(*grid, name)
+                    if encoded:
+                        return encoded
     points = np.argwhere(solid)
     low = points.min(axis=0)
     span = points.max(axis=0) - low + 1
-    # More exposed surface per occupied cell calls for finer detail at the same extent.
-    exposed = (solid & ~ndimage.binary_erosion(solid)).sum()
-    complexity = exposed / max(1, len(points) ** (2 / 3))
-    target = int(np.clip(round(12 + 1.5 * complexity), 14, 24))
-    palette = list(PALETTE)
     value = colors[tuple(points.T)]
     for longest in range(target, 5, -1):
         dims = np.maximum(1, np.rint(span / span.max() * longest).astype(int))
@@ -220,25 +426,8 @@ def blueprint(density, colors, name):
             ],
             axis=-1,
         )
-        materials = material_indices(rgb)
-        parts = []
-        for index in np.unique(materials):
-            group = np.zeros(dims, dtype=bool)
-            group.flat[kept[materials == index]] = True
-            labels, count = ndimage.label(group, structure=np.ones((3, 3, 3)))
-            sizes = np.bincount(labels.ravel())
-            small = []
-            for n in range(1, count + 1):
-                pts = np.argwhere(labels == n)
-                if sizes[n] < 6:
-                    small.append(pts)
-                else:
-                    parts.append(component(palette[index], pts, dims))
-            if small:
-                parts.append(component(palette[index], np.concatenate(small), dims))
-        result = {"version": 2, "name": name, "parts": parts}
-        encoded = json.dumps(result, separators=(",", ":"), ensure_ascii=False)
-        if len(encoded.encode()) < 15800 and len(parts) <= 128:
+        encoded = pack(dims, kept, material_indices(rgb), name)
+        if encoded:
             return encoded
     raise ValueError("Reconstruction exceeded blueprint limits")
 
@@ -250,10 +439,12 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     request = json.loads(args.request.read_text(encoding="utf-8"))
-    image = render(load_model(), request["prompt"], request["seed"])
+    image = render(
+        load_model(), request.get("brief") or request["prompt"], request["seed"]
+    )
     density, colors = Reconstructor(args.weights).field(image)
     name = " ".join(request["prompt"].split())[:44] or "Sculpture"
-    args.output.write_text(blueprint(density, colors, name), encoding="utf-8")
+    args.output.write_text(blueprint(density, colors, name, image), encoding="utf-8")
 
 
 if __name__ == "__main__":

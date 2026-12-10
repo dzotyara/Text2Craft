@@ -40,17 +40,17 @@ final class ReferenceGenerator {
         return new ReferenceGenerator(home);
     }
 
-    StructureBlueprint generate(String prompt, int seed, BuildSize.Hints hints)
+    StructureBlueprint generate(String prompt, String brief, int seed, BuildSize.Hints hints)
             throws IOException, InterruptedException {
         GPU.acquire();
         try {
-            return run(prompt, seed, hints);
+            return run(prompt, brief, seed, hints);
         } finally {
             GPU.release();
         }
     }
 
-    private StructureBlueprint run(String prompt, int seed, BuildSize.Hints hints)
+    private StructureBlueprint run(String prompt, String brief, int seed, BuildSize.Hints hints)
             throws IOException, InterruptedException {
         Path dir = Files.createTempDirectory("text2craft-visual-");
         Path script = dir.resolve("visual_build.py"),
@@ -62,7 +62,7 @@ final class ReferenceGenerator {
                 if (bundled == null) throw new IOException("Missing visual generator resource");
                 Files.copy(bundled, script);
             }
-            Files.writeString(input, new Gson().toJson(Map.of("prompt", prompt, "seed", seed)));
+            Files.writeString(input, new Gson().toJson(Map.of("prompt", prompt, "brief", brief, "seed", seed)));
             var launch =
                     new ProcessBuilder(
                             home.resolve("bin/python").toString(),
