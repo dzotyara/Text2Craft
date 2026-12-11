@@ -124,7 +124,9 @@ def anatomy(kind, points):
             "continuous climb": h >= 3
             and heights[0] == 1
             and heights[-1] == h
-            and all(b - a in (0, 1) for a, b in zip(heights, heights[1:])),
+            and all(
+                heights[i] - heights[i - 1] in (0, 1) for i in range(1, len(heights))
+            ),
             "usable width": w >= 2
             and all(
                 sum((x, t - 1, z) in points for x in range(w)) >= w * 0.7
