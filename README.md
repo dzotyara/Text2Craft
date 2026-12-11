@@ -2,9 +2,11 @@
 
 # Text2Craft
 
-**Early alpha — testing in progress**
+**Single-player MVP · Minecraft Java 1.21.1 · Fabric**
 
-Text2Craft is ready for early testing in Minecraft Java 1.21.1 with Fabric. Generated builds can miss parts of the prompt or get the shape wrong. Try it in Text2Craft Studio or in a separate test world.
+Build and place the included Lantern Gate as soon as the Studio opens. For your own designs, enter a prompt and generate the blueprint with a local Ollama model. Generated shapes and materials can vary with the model.
+
+Try `Dragon`, `Дубовый стул на четырёх ножках`, or `7x12x7 A striped lighthouse`. Studio generates editable parts for each request and selects the overall width, height and depth. Studio supplies seed 42. A saved session preserves the exact blocks; separate model runs can choose different repairs. Its building tools include solid, rounded, hollow and tapered volumes, beams, and cuts. Every generated subject uses the same tools.
 
 If a build comes out wrong, [open an issue](https://github.com/dzotyara/Text2Craft/issues/new) with the prompt, Ollama model, and a screenshot of the result.
 
@@ -18,7 +20,7 @@ Text2Craft adds a separate Studio world to Minecraft. Try the Thunder Hammer, de
 
 1. Install Fabric Loader for Minecraft Java Edition **1.21.1**. Put the matching **Fabric API** JAR and the **Text2Craft** JAR in that profile's `mods` folder. Build Text2Craft from source below if you need a JAR. [Full launcher instructions](#install-with-the-official-launcher)
 2. Start the Fabric profile. In the welcome guide, choose **Set Up Ollama** for local generation or **Open Studio** to try the hammer. [Model setup](#set-up-local-generation)
-3. In the Studio, press **F8**. Choose **Get Hammer** or open **Build** after model setup. [First structure](#build-your-first-structure)
+3. In the Studio, press **F8 → Try Lantern Gate** to preview a 5 × 5 × 1 quartz gateway offline. Rotate with **R**, aim at the plot and left-click to place it. [First structure](#build-your-first-structure)
 
 **Build from the repository**
 
@@ -61,11 +63,12 @@ On the first visit to the Minecraft main menu, the Text2Craft welcome screen off
 2. If Ollama is running, choose an installed model or use **Download Model**. If Ollama is unavailable, select **Install Ollama & Model**. The setup screen shows the archive download, verification, extraction, service startup, and model download as they happen.
 3. Wait for the selected model to appear as ready. You can enter the Studio and try the hammer while setup runs.
 
-| Qwen2.5-Coder model | Approximate model download | Use |
+| Local model | Approximate model download | Use |
 | --- | --- | --- |
-| 1.5B | 986 MB | Try a small structure with a smaller download. |
-| 3B | 1.9 GB | Try a model between 1.5B and 7B. |
-| 7B | 4.7 GB | The baseline model for Text2Craft's prompt-quality checks. |
+| Qwen2.5-Coder 1.5B | 986 MB | Try a small structure with a smaller download. |
+| Qwen2.5-Coder 3B | 1.9 GB | Try a model between 1.5B and 7B. |
+| Qwen2.5-Coder 7B | 4.7 GB | Previous generation baseline. |
+| Qwen3.5 9B Q4_K_M | 6.6 GB | Studio default for designing and revising structures. |
 
 The listed sizes cover model files. If Text2Craft needs to install Ollama, the setup screen also shows its package size. Hardware, prompt length, and whether the model is already loaded affect generation time. [Ollama model catalog](https://ollama.com/library/qwen2.5-coder)
 
@@ -75,17 +78,29 @@ For a separately installed Ollama, start the application or run `ollama serve`, 
 
 ## Build your first structure
 
-1. Open **Text2Craft Studio** from the main menu. Right-click the amethyst console or press **F8**.
-2. Select **Get Hammer**. Left-click a target to strike it with an electrical hit. Right-click to throw the hammer and watch it return.
-3. Open **Build** and try this prompt:
+1. In **Text2Craft Studio**, press **F8** or right-click the amethyst console. The editor focuses the request field.
+2. Enter an object description and click **Generate** or press **Enter**. Use **Shift+Enter** for a new line. The result shows its occupied dimensions and block count. On wide screens, the editor draws the current version beside the request. Use **Rotate View** to inspect another side. The model picks a size within 24 blocks per axis. A request can set the entire size, such as `7x12x7`, or just one axis, such as `12 blocks wide`. Up to 4,096 occupied blocks fit in a design.
+3. **Apply Edit** changes the current version. For example, ask to replace a roof material or add a new part. **Versions** lets you return to an earlier result and continue from it. **Sessions** or **All Sessions** opens another build. Your sessions and versions persist under `config/llmcraft/studio-sessions.json`.
+4. Choose **Preview & Place**, aim, and left-click. **R** rotates the preview, and **Esc** returns to the editor. **Undo Placement** removes the last eligible placement. A revision changes the draft; place the revision when ready.
+5. **Save to Library** makes this version available in other worlds. **Studio Tools** contains the hammer and model settings. **Try Lantern Gate** opens the included offline example in an empty session.
 
-   > Build a small white quartz gateway, 5 blocks wide, 5 blocks tall and one block deep, with a clear two-block-tall central passage and a sea lantern at the top.
+### How visual review works
 
-4. Click **Generate**. The local model produces block geometry and Text2Craft validates it before showing the translucent silhouette. You can cancel an active request with **Esc**.
-5. Aim at the construction plot. Press **R** to rotate and left-click to place. A red preview marks a placement problem. The HUD shows the reason or the available controls.
-6. Return to **Build → Save to Library** to keep the blueprint. **Undo Placement** reverses the last successful placement in the current world and session if it can safely restore the blocks.
+Studio renders each build from the front, right, top and rear three-quarter angle. The model derives a checklist from the request and inspects one feature per vision call. Each candidate uses the same checklist. A revised version must improve at least one feature and maintain every other score. When editing a session, Studio checks against the selected parent and locks the occupied coordinates and materials of unrelated parts. Studio also checks through-openings in five projections of locked geometry. For an additive edit, it shows the reviewer both the whole result and the newly added blocks in isolation. A rejected edit leaves the selected version in place. Open **Four Views → Detail Check** to read the evidence and the reason for the last decision. Exact material replacements are checked block by block.
 
-For a more predictable result, specify dimensions, materials, and a few visible details. A blueprint can span up to **24 × 24 × 24** blocks and occupy up to **4,096** positions. If generation fails, the prompt stays in **Build** so you can simplify it and retry.
+### Optional 3D generator for Apple Silicon
+
+With the visual generator installed, Studio uses the selected local language model to describe the requested proportions and negative spaces in English. For short object names, it first asks for the conventional English name to reduce transliteration errors. FLUX.2-klein-4B draws this reference in profile, and TripoSR reconstructs a density and color field. Where a projection of the field aligns with the image, Studio samples the visible outline and colors from the reference and the depth from the field. Long parallel strokes that would merge at block resolution are sampled at separated positions. When projection alignment is weak, it uses the original volumetric reconstruction. Resolution follows shape complexity within the 24-block side and 4,096-block limits. Explicit dimensions still take priority. The same models process every subject. The smaller text-based geometry generator remains available on other installations.
+
+From the repository, with Python and `uv` installed, run the following command using the game directory of your Fabric profile. The installer uses a Python 3.12 environment scoped to the profile, reuses cached FLUX weights, verifies both TripoSR files and supports `--offline --weights DIRECTORY` for pre-downloaded files. Rendering and review run locally.
+
+```sh
+python3 tools/setup_visual_mac.py "$HOME/Library/Application Support/minecraft/installations/Text2Craft"
+```
+
+The tested installation uses about 15 GB of shared reference-model weights plus the profile environment and 416 MiB of reconstruction weights. Text2Craft records which generator produced each build in **Detail Check**. [FLUX.2-klein-4B](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B), [TripoSR](https://github.com/VAST-AI-Research/TripoSR), [ONNX conversion and inference contract](https://huggingface.co/fernandotonon/QtMeshEditor-triposr-onnx).
+
+Studio uses the selected model when it supports images, or the installed default Qwen3.5 vision model when available. If inspection or repair fails, the draft remains available in the session with a status message. Rendering uses local Minecraft block colors. These views represent the blueprint's geometry, so they omit in-world lighting, transparency effects and block-state models.
 
 ## Use your creations in an ordinary world
 
@@ -106,7 +121,7 @@ Iron   Copper ingot     Iron
 
 | Default control | Action |
 | --- | --- |
-| F8 | Open the Studio console or the library in ordinary worlds. |
+| F8 | Open the session editor in the Studio or the library in ordinary worlds. |
 | Left mouse button | Strike with the hammer or place the active structure preview. |
 | Right mouse button | Throw the held hammer. |
 | R | Rotate an active preview. |
@@ -144,8 +159,68 @@ On Windows, use `gradlew.bat build`. The installable JAR is in `build/libs`. Run
 
 ### Check local generation quality
 
+The shape benchmark evaluates the occupied blocks after carving. It checks features such as a dragon's raised head, wings, feet, and tail, a walkable passage through an arch, and a continuous climb up a staircase. When the prompt specifies dimensions or a body material, it also checks those requirements. A rejected blueprint counts as a failure. The detailed TSV names each failed check.
+
+With Qwen3.5 9B Q4_K_M running in local Ollama and Python 3 installed, run the two suites from the repository root.
+
+```sh
+./gradlew sampleShapes -PsampleSeed=42 -PsampleSuite=shapes
+python3 tools/score_shapes.py build/reports/shapes/shapes/qwen3.5_9b-q4_K_M-seed-42
+./gradlew sampleShapes -PsampleSeed=42 -PsampleSuite=general
+python3 tools/score_shapes.py build/reports/shapes/general/qwen3.5_9b-q4_K_M-seed-42 --suite general
+```
+
+The first suite has 15 prompts including the literal `Dragon`, Russian descriptions and material or size variations. The second checks an airplane, a chair, a lighthouse and a canopy. Run both before and after a generation change, compare their `quality.tsv` files, then inspect representative builds in the Studio. Each model and seed gets its own directory of blueprints and errors. Set `-PsampleDir=PATH` to keep multiple revisions side by side, `-PbenchModel=MODEL` to change the model, or `-PbenchPort=PORT` to change the local port.
+
+Run `./gradlew sampleShapes -PsampleSuite=new` to generate an observatory, tram, fireplace and desk lamp. Run `./gradlew sampleShapes -PsampleSuite=random` for the separate 24-prompt sample. Its three visible requirements per object are in `src/test/resources/quality/random-rubric.tsv`. The fixed sample is a seeded draw of 24 out of 30 distinct requests (seed 84273). To draw again, run `python3 tools/draw_prompts.py build/qa-draw --seed 123 --count 20`, then `./gradlew sampleShapes -PsampleSuite=random -PsampleCases=build/qa-draw/prompts.tsv -PsampleDir=build/qa-draw/samples`. The rubric is for the reviewer and stays outside the model input. Each accepted sample includes its scene and the exact occupied coordinates and materials. With Pillow installed, `python3 tools/render_shapes.py RUN_DIRECTORY src/test/resources/quality/random.tsv gallery.png` renders the whole sample for inspection.
+
+In version 0.2.0 on an Apple M5 Pro with Qwen3.5 9B Q4_K_M, Studio seed 42 passed the four geometry checks for airplane, chair, lighthouse and canopy. All four failed at least one check at seed 73. On the fixed random draw, all 24 requests produced a blueprint after schema-based recovery. Visual review found all three requested features in 1 of 24 designs and 23 of 72 individual features. A further six prompts held out during this change produced five blueprints, zero complete matches and six of 18 individual features. The four additional subjects produced four blueprints and zero complete visual matches. Openings, thin protrusions and compound silhouettes are the main limitations of this version. Scores describe these exact prompts and seeds.
+
+Run `python3 -m unittest discover -s tools` to verify the scorer against a solid pillar and open or obstructed arches. This check can run without Ollama.
+
+### Run paired visual QA
+
+Run `./gradlew sampleVisualPairs` with local Ollama to generate and review each of the 24 prompts. Each case saves both blueprints, two four-view PNGs, the visual critique and the selection. To replay an existing run, pass `-PinitialDir=/absolute/path/to/initial-blueprints` with one `<case-id>.json` per prompt. For a fresh draw, run:
+
+```sh
+python3 tools/draw_prompts.py build/visual-draw --pool src/test/resources/quality/visual-pool.tsv --seed 9217 --count 6
+./gradlew sampleVisualPairs -PsampleCases=build/visual-draw/prompts.tsv -PsampleDir=build/reports/fresh-visual-pairs
+```
+
+The feature rubric is for scoring after generation. Neither generation nor visual review receives it. Compare each pair against the same three requirements, independently of the model's verdict.
+
+In the 0.3.0 paired run with Qwen3.5 9B Q4_K_M at seed 42, the fixed 24 cases went from 23/72 to 28/72 visible requirements. On the six new prompts, the result went from 7/18 to 6/18. The two versions were scored from the four views with the before/after order concealed. Across the 30 pairs, five gained requirements, two lost requirements, and 23 kept the same count. The duck was the only final build to show all three requirements. The model chose a new blueprint in 15 cases. In one case the final treehouse proposal failed the occupied-block limit, so Studio kept the original. These results measure this specific local model and sample.
+
+### Check dimensions and materials across 30 prompts
+
 With Qwen2.5-Coder 7B installed in a running local Ollama, run `./gradlew ollamaBenchmark` or `gradlew.bat ollamaBenchmark`. Add `-PbenchPort=PORT` for an Ollama instance listening on a different local port. Use `-PbenchLimit=3` for a quick check or `-PbenchModel=MODEL` to compare an installed model.
 
 The default run records 30 prompts, response times, and generated blueprints in `build/reports/ollama-benchmark`. The automated score checks dimensions, the requested materials, and the roof material or central opening where specified. Check the full geometry separately for features such as detailed silhouettes and room layouts.
 
+Add `-PbenchExactSize=true` to run the same prompts with explicit dimension prefixes and save a separate report in `build/reports/ollama-benchmark-exact`.
+
 In one Windows run with Ollama 0.40.16, Qwen2.5-Coder 7B, and an RTX 3080 (10 GB), all 30 blueprints passed validation and 13 passed the prompt checks. The first request took 3.0 seconds, and the median of the remaining requests was 0.9 seconds.
+
+On an Apple M5 Pro with Ollama 0.40.16 and Qwen2.5-Coder 1.5B, a run of the same 30 prompts produced 28 valid blueprints and 2 full matches in free text mode. With exact dimensions, 27 passed validation with the requested bounds and 14 matched all prompt checks. Six accepted designs still had a blocked passage. Inspect the preview before placing a generated structure.
+
+
+### 0.4.1 silhouette and fine-detail QA
+
+The same detailed requests that failed in 0.4.0 now produce separated vertical strings in the harp frame and an orange bill spanning nine X columns in the toucan's front projection (previously four). In this toucan pose the two feet are hard to distinguish from the branch.
+
+A separate sample of six new prompts was drawn from `src/test/resources/quality/fine-detail-pool.tsv` with seed 65219. At generation seed 42, shuffled four-view comparisons of the final builds scored 12/18 visible requested features in 0.4.0 and 14/18 in 0.4.1. Complete three-feature matches rose from 2/6 to 3/6. The balcony and aqueduct gained separated supports; the flamingo's pink body and raised leg became harder to see. The sieve still lacked a readable mesh. Run `python3 tools/draw_prompts.py <directory> --pool src/test/resources/quality/fine-detail-pool.tsv --seed 65219 --count 6` to reproduce the draw.
+
+The one-word Russian inputs `Арфа` and `Тукан` also produced separated strings and a long bill through the full Studio generation handler. A separate three-name draw from `fine-name-pool.tsv` (seed 74063) scored 0/9 → 6/9 recognizable features, with 0/3 → 1/3 complete matches. The key showed all three features. The unicycle had two wheels, and the stethoscope lacked a clearly identifiable pair of eartips.
+
+### 0.4.0 visual QA
+
+At seed 42, the literal request `Dragon` produced a 24 × 20 × 17 sculpture containing 951 blocks. With the prompt hidden, Qwen3.5 identified the new render as a dragon and the 0.3.0 render as a submarine. In a separate F8 run a recolor changed 421 gray-concrete blocks to red, retained every coordinate and left 530 other blocks untouched. The test reloaded the session, verified the placed blocks and undid placement.
+
+| Evaluation set | Visible features, 0.3.0 → 0.4.0 | All three visible, 0.3.0 → 0.4.0 |
+| --- | --- | --- |
+| 12 development checks | 7 → 30 of 36 | 0 → 7 of 12 |
+| 6 subsequent unseen requests | 2 → 11 of 18 | 0 → 1 of 6 |
+
+The 24-prompt pool is in `src/test/resources/quality/detail-pool.tsv`. The two disjoint draws used seeds 43781 and 91837. Three features per prompt were written before generation. The first 12 builds exposed an aperture regression, so their recorded model responses and repair candidates were replayed with the revised selector. Both releases ran live on the six subsequent requests. Codex scored the four block projections with shuffled A/B labels. The teapot showed all three features on the unseen set. The harp was missing its triangular frame, opening and strings.
+
+To replay the shipped evaluation with the optional renderer, set `TEXT2CRAFT_VISUAL_HOME` to the profile’s `config/llmcraft/visual-generator` directory and run `./gradlew sampleVisualPairs -PsampleCases=/path/to/evaluation/all.tsv` using the prompt manifest from the QA archive.

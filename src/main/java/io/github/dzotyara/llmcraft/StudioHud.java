@@ -18,7 +18,7 @@ final class StudioHud {
 
         boolean studio = StudioClient.inStudio(client);
         List<String> instructions = new ArrayList<>();
-        instructions.add(key(consoleKey) + (studio ? "  Get Hammer / Build" : "  Structure Library"));
+        instructions.add(key(consoleKey) + (studio ? "  Build / Edit" : "  Structure Library"));
         if (!BuildPreview.blockBreaking()) {
             boolean main = client.player.getMainHandStack().isOf(LlmCraft.THUNDER_HAMMER);
             if (main) instructions.add(key(client.options.attackKey) + "  Strike");

@@ -1,0 +1,16 @@
+id	split	subject	size	material	prompt
+dragon	dev	dragon	-	-	Dragon
+red-dragon	dev	dragon	-	red_concrete	Красный дракон с расправленными крыльями и длинным хвостом. Тело из красного бетона.
+house	dev	house	-	-	Небольшой деревянный дом с двускатной крышей, окнами и дверным проёмом.
+arch	dev	arch	7x6x3	sandstone	7x6x3 A sandstone arch with a clear passage all the way through.
+stairs	dev	stairs	5x5x5	stone	5x5x5 Каменная лестница, по которой можно подняться с земли до верхней площадки.
+boat	dev	boat	-	-	A sailboat with a hull, mast and a sail.
+pillar	dev	column	1x6x1	stone	1x6x1 A straight column of six stone blocks.
+wyvern	holdout	dragon	-	black_concrete	A black dragon sculpture with swept wings. Use black concrete for the body.
+ice-dragon	holdout	dragon	19x11x21	blue_concrete	19x11x21 Ледяной дракон из синего бетона со светлыми рогами.
+cabin	holdout	house	9x7x7	birch_planks	9x7x7 A birch plank cabin with a pitched roof, a doorway and windows.
+gateway	holdout	arch	9x7x4	stone_bricks	9x7x4 Ворота из каменных кирпичей, сквозной проход посередине высотой минимум три блока.
+steps	holdout	stairs	4x4x6	quartz_block	4x4x6 A quartz staircase rising one block at a time with room to stand at the top.
+sailboat	holdout	boat	-	-	Парусник с высоким белым парусом и деревянным корпусом.
+table	holdout	table	-	-	A square dining table with a wooden tabletop and four legs. Leave the space under the tabletop empty.
+tree	holdout	tree	-	-	Большой дуб с толстым стволом и зелёной кроной.

@@ -13,14 +13,14 @@ final class StartupGuide extends Screen {
     private static final java.nio.file.Path SEEN = LlmCraft.DIRECTORY.resolve("welcome-v1");
 
     private final Screen titleScreen;
-    private final StudioScreen.Session session;
+    private final StudioSession session;
     private final Runnable openStudio;
     private final String consoleKey;
     private int left;
     private int top;
     private int panelWidth;
 
-    StartupGuide(Screen titleScreen, StudioScreen.Session session, Runnable openStudio, String consoleKey) {
+    StartupGuide(Screen titleScreen, StudioSession session, Runnable openStudio, String consoleKey) {
         super(Text.literal("Welcome to Text2Craft"));
         this.titleScreen = titleScreen;
         this.session = session;
@@ -64,7 +64,7 @@ final class StartupGuide extends Screen {
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta);
         context.drawCenteredTextWithShadow(textRenderer, getTitle(), width / 2, top + 14, 0xA8FFE0);
-        line(context, "Try the Thunder Hammer in the Studio.", 38);
+        line(context, "Open the editor and select Try Lantern Gate for an offline preview.", 38);
         line(context, "Make a structure from a prompt with local Ollama.", 51);
         line(context, "Aim the preview. " + client.options.attackKey.getBoundKeyLocalizedText().getString()
                 + " places it.", 64);

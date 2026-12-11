@@ -5,6 +5,9 @@ import java.nio.file.Files;
 public final class BlueprintCheck {
     public static void main(String[] args) throws Exception {
         StructureBlueprintCheck.run();
+        StudioHistoryCheck.run();
+        ModelProviderCheck.run();
+        VisualReviewCheck.run();
         OllamaRuntimeCheck.run();
         for (Blueprint preset : Blueprint.PRESETS.values()) {
             expect(preset.equals(Blueprint.parse(preset.json())), "Preset round trip: " + preset.name());

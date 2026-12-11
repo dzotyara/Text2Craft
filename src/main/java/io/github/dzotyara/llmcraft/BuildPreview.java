@@ -91,9 +91,16 @@ public final class BuildPreview {
         holdAttack = false;
     }
 
+    static void dismissForEditor() {
+        if (active != null && !active.placing) active = null;
+    }
+
     public static boolean cancel() {
         if (active == null) return false;
-        if (!active.placing) active = null;
+        if (!active.placing) {
+            active = null;
+            StudioClient.returnToEditor(MinecraftClient.getInstance());
+        }
         return true;
     }
 

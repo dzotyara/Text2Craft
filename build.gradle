@@ -3,13 +3,14 @@ plugins {
 }
 
 group = 'io.github.dzotyara'
-version = '0.1.0-alpha.3'
+version = '0.4.1'
 
 dependencies {
     minecraft 'com.mojang:minecraft:1.21.1'
     mappings 'net.fabricmc:yarn:1.21.1+build.3:v2'
     modImplementation 'net.fabricmc:fabric-loader:0.16.10'
     modImplementation 'net.fabricmc.fabric-api:fabric-api:0.116.1+1.21.1'
+    testImplementation 'net.fabricmc:fabric-loader-junit:0.16.10'
 }
 
 java {
@@ -22,6 +23,7 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 processResources {
+    exclude '**/__pycache__/**', '**/*.pyc'
     inputs.property 'version', project.version
     filesMatching('fabric.mod.json') {
         expand version: project.version
@@ -34,14 +36,48 @@ tasks.register('checkBlueprints', JavaExec) {
     mainClass = 'io.github.dzotyara.llmcraft.BlueprintCheck'
 }
 
+test {
+    useJUnitPlatform()
+}
+
 check.dependsOn checkBlueprints
 
 tasks.register('ollamaBenchmark', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'io.github.dzotyara.llmcraft.OllamaBenchmark'
+    def exactSize = providers.gradleProperty('benchExactSize').getOrElse('false').toBoolean()
+    def report = exactSize ? 'ollama-benchmark-exact' : 'ollama-benchmark'
     args providers.gradleProperty('benchPort').getOrElse('11434'),
             providers.gradleProperty('benchModel').getOrElse('qwen2.5-coder:7b'),
-            layout.buildDirectory.dir('reports/ollama-benchmark').get().asFile.absolutePath,
-            providers.gradleProperty('benchLimit').getOrElse('30')
+            layout.buildDirectory.dir("reports/${report}").get().asFile.absolutePath,
+            providers.gradleProperty('benchLimit').getOrElse('30'), exactSize
+}
+
+tasks.register('sampleShapes', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'io.github.dzotyara.llmcraft.ShapeSamples'
+    def model = providers.gradleProperty('benchModel').getOrElse('qwen3.5:9b-q4_K_M')
+    def seed = providers.gradleProperty('sampleSeed').getOrElse('42')
+    def suite = providers.gradleProperty('sampleSuite').getOrElse('shapes')
+    def run = model.replaceAll('[^A-Za-z0-9._-]', '_') + '-seed-' + seed
+    def samples = layout.buildDirectory.dir("reports/shapes/${suite}/${run}")
+    args providers.gradleProperty('benchPort').getOrElse('11434'), model,
+            providers.gradleProperty('sampleDir').getOrElse(samples.get().asFile.absolutePath), seed, suite
+    if (providers.gradleProperty('sampleCases').isPresent()) {
+        args file(providers.gradleProperty('sampleCases').get()).absolutePath
+    }
+}
+
+tasks.register('sampleVisualPairs', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'io.github.dzotyara.llmcraft.VisualSamples'
+    args "http://127.0.0.1:" + providers.gradleProperty('benchPort').getOrElse('11434'),
+            providers.gradleProperty('benchModel').getOrElse('qwen3.5:9b-q4_K_M'),
+            providers.gradleProperty('sampleSeed').getOrElse('42'),
+            file(providers.gradleProperty('sampleCases').getOrElse('src/test/resources/quality/random.tsv')),
+            providers.gradleProperty('initialDir').map { file(it).absolutePath }.getOrElse('-'),
+            file(providers.gradleProperty('sampleDir').getOrElse('build/reports/visual-pairs'))
 }

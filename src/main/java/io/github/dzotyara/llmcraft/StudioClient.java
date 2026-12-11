@@ -44,7 +44,7 @@ import net.minecraft.server.network.ServerPlayerEntity;
 
 public final class StudioClient implements ClientModInitializer {
     private static final String STUDIO_NAME = "Text2Craft Studio";
-    private static final StudioScreen.Session SESSION = new StudioScreen.Session();
+    private static final StudioSession SESSION = new StudioSession();
     private boolean guideShown;
 
     @Override
@@ -67,6 +67,7 @@ public final class StudioClient implements ClientModInitializer {
         KeyBinding materials = KeyBindingHelper.registerKeyBinding(new KeyBinding("key.llmcraft.materials",
                 InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_M, "category.llmcraft"));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            SESSION.changeWorld(client.world);
             if (!guideShown && client.getOverlay() == null && client.currentScreen instanceof TitleScreen title) {
                 showGuide(client, title, key);
             }
@@ -88,7 +89,7 @@ public final class StudioClient implements ClientModInitializer {
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             BuildPreview.revoke();
-            SESSION.leaveWorld();
+            SESSION.changeWorld(null);
         });
         UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
             if (!world.isClient || !hit.getBlockPos().equals(StudioArena.CONSOLE.up())) return ActionResult.PASS;
@@ -103,7 +104,7 @@ public final class StudioClient implements ClientModInitializer {
             if (client.currentScreen != null || client.options.hudHidden) return;
             BuildPreview.renderHud(client, context, rotate.getBoundKeyLocalizedText().getString(),
                     materials.getBoundKeyLocalizedText().getString());
-            String mode = SESSION.started != 0
+            String mode = SESSION.generating()
                     ? "Generating… " + SESSION.elapsedSeconds() + "s · Esc to cancel" : SESSION.modelLabel();
             StudioHud.render(client, context, key, mode);
         });
@@ -148,8 +149,17 @@ public final class StudioClient implements ClientModInitializer {
 
     private static void showPanel(MinecraftClient client) {
         boolean studio = inStudio(client);
-        if (studio && !SESSION.ready) SESSION.discover(client);
-        client.setScreen(new StudioScreen(SESSION, studio ? StudioScreen.Panel.STUDIO : StudioScreen.Panel.LIBRARY));
+        if (studio) {
+            BuildPreview.dismissForEditor();
+            if (!SESSION.ready) SESSION.discover(client);
+        }
+        client.setScreen(new StudioScreen(SESSION, studio ? StudioScreen.Panel.BUILD : StudioScreen.Panel.LIBRARY));
+    }
+
+    static void returnToEditor(MinecraftClient client) {
+        if (inStudio(client)) {
+            client.setScreen(new StudioScreen(SESSION, StudioScreen.Panel.BUILD));
+        }
     }
 
     static boolean inStudio(MinecraftClient client) {
@@ -164,7 +174,7 @@ public final class StudioClient implements ClientModInitializer {
 
     public static boolean cancelGeneration(MinecraftClient client) {
         if (!inStudio(client) || !SESSION.cancel()) return false;
-        if (client.player != null) client.player.sendMessage(Text.literal("Generation cancelled."), true);
+        client.setScreen(new StudioScreen(SESSION, StudioScreen.Panel.BUILD));
         return true;
     }
 

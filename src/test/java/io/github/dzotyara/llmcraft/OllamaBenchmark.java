@@ -66,6 +66,7 @@ public final class OllamaBenchmark {
         var provider = new ModelProvider(URI.create("http://127.0.0.1:" + port), args[1]);
         var output = Path.of(args[2]);
         int limit = Integer.parseInt(args[3]);
+        boolean exactSize = args.length > 4 && Boolean.parseBoolean(args[4]);
         List<Prompt> prompts = loadPrompts(limit);
         if (!provider.installed()) throw new IOException("Install the local model before running the benchmark.");
         Files.createDirectories(output);
@@ -83,7 +84,9 @@ public final class OllamaBenchmark {
                 String detail;
                 int count = 0;
                 try {
-                    blueprint = provider.generate(prompt.text);
+                    String input = exactSize ? new BuildSize(prompt.width, prompt.height, prompt.depth)
+                            + " " + prompt.text : prompt.text;
+                    blueprint = provider.generate(input);
                     var geometry = blueprint.blockIds();
                     var mismatches = prompt.mismatches(geometry);
                     valid++;
